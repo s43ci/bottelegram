@@ -1,0 +1,178 @@
+// نواة المنصة: كل القواعد والصلاحيات هنا. تعمل نفسها على الخادم (SQLite) وفي النسخة التجريبية (المتصفح).
+import { EXERCISES, SCALES } from './content.js';
+
+export const LEVEL = p => p < 25 ? 'low' : p < 60 ? 'mid' : 'high';
+export const DEFAULTS = {
+  platformName: 'تقنيات علاجية في تنظيم الانفعالات', specialist: '', contact: '', emergency: '',
+  requirePrepay: true, price: 50000, currency: 'د.ع', accessDays: 70, payInfo: '',
+  headFont: 'Alexandria', bodyFont: 'IBM Plex Sans Arabic', announcement: '',
+};
+const DAY = 864e5;
+const err = (msg, code = 400) => Object.assign(new Error(msg), { public: true, code });
+const str = (v, max = 300) => typeof v === 'string' ? v.trim().slice(0, max) : '';
+const num = (v, lo, hi) => { const n = Number(v); if (v === null || v === '' || !Number.isFinite(n) || n < lo || n > hi) throw err('قيمة غير صالحة'); return n; };
+
+// —— حسابات التقرير ——
+export const scaleOf = id => SCALES.find(s => s.id === id);
+export function prePost(progress, id) {
+  const r = progress.scales?.[id] || [];
+  return r.length ? { pre: r[0], post: r.length > 1 ? r.at(-1) : null, n: r.length } : null;
+}
+export function currentWeek(p, now = Date.now()) { return p.startedAt ? Math.min(8, Math.floor((now - p.startedAt) / (7 * DAY)) + 1) : 1; }
+export function report(progress) {
+  const done = EXERCISES.filter(e => progress.exercises?.[e.id]);
+  const drops = done.map(e => progress.exercises[e.id].pre - progress.exercises[e.id].post);
+  const avgDrop = drops.length ? drops.reduce((a, b) => a + b, 0) / drops.length : 0;
+  const elevated = SCALES.filter(s => !s.positive).map(s => ({ s, r: prePost(progress, s.id) })).filter(x => x.r && x.r.pre.pct >= 25);
+  const retested = elevated.filter(x => x.r.post);
+  const recovered = x => x.r.post && (x.r.post.pct < 25 || (x.r.pre.pct - x.r.post.pct) / x.r.pre.pct >= .4);
+  const measured = SCALES.some(s => prePost(progress, s.id)?.post);
+  const criteria = [
+    { ok: done.length >= 18, text: 'إنجاز 18 تمرينًا على الأقل', now: `${done.length} من 24` },
+    { ok: measured && elevated.every(recovered), text: 'نزول كل مقياس كان مرتفعًا إلى أقل من 25%، أو انخفاضه 40% فأكثر عن البداية',
+      now: elevated.length ? `${elevated.filter(recovered).length} من ${elevated.length} مقاييس` : measured ? 'لا مقاييس مرتفعة' : 'يحتاج قياسًا بعديًا' },
+    { ok: drops.length > 0 && avgDrop >= 2, text: 'متوسط هبوط شدة الانفعال بعد التمرين نقطتان فأكثر', now: drops.length ? `${avgDrop.toFixed(1)} نقطة` : 'لا بيانات بعد' },
+  ];
+  const improving = retested.some(x => (x.r.pre.pct - x.r.post.pct) / x.r.pre.pct >= .15) || (done.length >= 6 && avgDrop >= 1);
+  const verdict = criteria.every(c => c.ok) ? 'recovery' : improving ? 'partial' : 'start';
+  return { done: done.length, adherence: Math.round(done.length / 24 * 100), avgDrop, criteria, verdict, elevated: elevated.map(x => x.s.id) };
+}
+export const VERDICT = { recovery: 'مؤشرات تعافٍ', partial: 'تحسّن جزئي', start: 'في بداية الطريق' };
+
+export function createCore(db, env) {
+  // db: get(coll,id) put(coll,id,val) del(coll,id) all(coll)
+  const now = () => env.now ? env.now() : Date.now();
+  const settings = () => ({ ...DEFAULTS, ...(db.get('kv', 'settings') || {}) });
+  const content = () => db.get('kv', 'content') || {};
+  const log = (who, text) => { const id = env.id(); db.put('log', id, { id, at: now(), who, text }); const all = db.all('log'); if (all.length > 400) all.sort((a, b) => a.at - b.at).slice(0, all.length - 300).forEach(l => db.del('log', l.id)); };
+  const byName = u => db.all('users').find(x => x.username === u);
+  const active = u => !settings().requirePrepay || (u.pay?.status === 'active' && (!u.pay.until || u.pay.until > now()));
+  const payState = u => u.pay?.status === 'active' && u.pay.until && u.pay.until <= now() ? 'expired' : (u.pay?.status || 'none');
+  const self = u => ({ id: u.id, name: u.name, username: u.username, role: u.role, createdAt: u.createdAt, progress: u.progress, share: !!u.share, active: active(u),
+    pay: { ...u.pay, status: payState(u) }, diagnosis: u.clinic?.show ? u.clinic.diagnosis : null, messages: (u.messages || []).slice(-30), mustChange: !!u.mustChange });
+  // ما يراه المختص: لا شيء سريري من دون موافقة المشارك
+  const forStaff = (u, role, full) => {
+    const o = { id: u.id, name: u.name, username: u.username, createdAt: u.createdAt, lastSeen: u.lastSeen, share: !!u.share, sample: !!u.sample };
+    if (role === 'admin') o.pay = { ...u.pay, status: payState(u) }; else o.pay = { status: payState(u) };
+    if (u.share) {
+      const r = report(u.progress);
+      Object.assign(o, { progress: u.progress, week: currentWeek(u.progress, now()), done: r.done, avgDrop: r.avgDrop, verdict: r.verdict, risk: u.progress.risk || null });
+      if (full) o.caseData = u.caseData || null;
+    }
+    if (full) { o.clinic = u.clinic || { diagnosis: '', notes: '', show: false }; o.messages = u.messages || []; }
+    return o;
+  };
+  const checkPw = p => { if (typeof p !== 'string' || p.length < 8 || p.length > 200) throw err('كلمة المرور 8 أحرف على الأقل'); return p; };
+  const newUser = async (name, username, password, role) => {
+    username = str(username, 40).toLowerCase(); name = str(name, 60);
+    if (!name) throw err('اكتب الاسم أو الرمز المستعار');
+    if (!/^[a-z0-9._-]{3,40}$/.test(username)) throw err('اسم الدخول: 3 أحرف إنكليزية أو أرقام على الأقل، من دون فراغات');
+    const pass = await env.hash(checkPw(password));
+    if (byName(username)) throw err('اسم الدخول مستخدم، جرّب غيره');
+    const u = { id: env.id(), name, username, role, pass, createdAt: now(), lastSeen: now(), progress: { scales: {}, exercises: {}, sessions: {}, daily: {}, startedAt: null }, share: false, pay: { status: 'none' }, messages: [] };
+    db.put('users', u.id, u); return u;
+  };
+  const session = async u => { const token = env.token(); db.put('sessions', await env.digest(token), { uid: u.id, exp: now() + 30 * DAY }); return token; };
+  const endSessions = (uid, except) => db.allEntries('sessions').forEach(([k, s]) => { if (s.uid === uid && k !== except) db.del('sessions', k); });
+  const save = u => db.put('users', u.id, u);
+  const fails = new Map();
+  const touch = (id, map) => { const v = db.get('users', id); if (!v || v.role !== 'user') throw err('المشارك غير موجود', 404); return v; };
+  const addMsg = (u, text, from) => { u.messages = [...(u.messages || []), { id: env.id(), text, from, at: now(), read: false }].slice(-60); };
+  const grant = (u, days, amount, method, ref) => {
+    const base = u.pay?.status === 'active' && u.pay.until > now() ? u.pay.until : now();
+    u.pay = { ...u.pay, status: 'active', activatedAt: now(), until: base + days * DAY, amount, method, ref };
+    if (amount > 0) { const id = env.id(); db.put('payments', id, { id, uid: u.id, name: u.name, amount, method, ref, at: now(), sample: !!u.sample }); }
+  };
+
+  const open = {
+    'public.info': () => ({ settings: settings(), content: content(), hasAdmin: db.all('users').some(u => u.role === 'admin') }),
+    'auth.register': async p => { const u = await newUser(p.name, p.username, p.password, 'user'); return { token: await session(u), user: self(u) }; },
+    'auth.login': async (p, _u, ip) => {
+      const username = str(p.username, 40).toLowerCase(), key = username + '|' + ip, f = fails.get(key);
+      if (f && f.n >= 6 && now() - f.at < 10 * 6e4) throw err('محاولات كثيرة. انتظر 10 دقائق ثم حاول', 429);
+      const u = byName(username), ok = await env.verify(String(p.password || '').slice(0, 200), u?.pass);
+      if (!u || !ok) { if (fails.size > 5000) fails.clear(); fails.set(key, { n: (f && now() - f.at < 10 * 6e4 ? f.n : 0) + 1, at: now() }); throw err('اسم الدخول أو كلمة المرور غير صحيحة', 401); }
+      fails.delete(key); u.lastSeen = now(); save(u); return { token: await session(u), user: self(u) };
+    },
+  };
+  const me = {
+    'me.get': (_p, u) => { if (now() - (u.lastSeen || 0) > 6e4) { u.lastSeen = now(); save(u); } return self(u); },
+    'me.scale': (p, u) => {
+      const s = scaleOf(p.id); if (!s) throw err('مقياس غير معروف');
+      if (!Array.isArray(p.answers) || p.answers.length !== 6) throw err('أجب عن العبارات الست');
+      const a = p.answers.map(x => num(x, 0, 4)).map((x, i) => s.reverse?.includes(i) ? 4 - x : x);
+      const pct = Math.round(a.reduce((x, y) => x + y, 0) / 24 * 100), at = now();
+      (u.progress.scales[s.id] ||= []).push({ pct, at });
+      if (u.progress.scales[s.id].length > 40) u.progress.scales[s.id].splice(1, 1);
+      if (s.riskItem !== undefined) u.progress.risk = a[s.riskItem] >= 2 ? { at } : null;
+      u.progress.startedAt ||= at; save(u); return { user: self(u), pct, risk: s.riskItem !== undefined && a[s.riskItem] >= 2 };
+    },
+    'me.exercise': (p, u) => {
+      if (!active(u)) throw err('البرنامج يفتح بعد تفعيل الاشتراك', 402);
+      const i = EXERCISES.findIndex(e => e.id === p.id); if (i < 0) throw err('تمرين غير معروف');
+      if (i > 0 && !u.progress.exercises[EXERCISES[i - 1].id]) throw err(`أنجز «${EXERCISES[i - 1].name}» أولًا`, 409);
+      const pre = num(p.pre, 0, 10), post = num(p.post, 0, 10), old = u.progress.exercises[p.id], at = now();
+      u.progress.exercises[p.id] = { pre, post, at: old?.at || at, lastAt: at, times: (old?.times || 0) + 1 };
+      u.progress.startedAt ||= at; save(u); return self(u);
+    },
+    'me.session': (p, u) => { u.progress.sessions[num(p.week, 1, 8)] = now(); save(u); return self(u); },
+    'me.daily': (p, u) => { const d = num(p.day, 1, 56); if (p.on) u.progress.daily[d] = now(); else delete u.progress.daily[d]; save(u); return self(u); },
+    'me.share': (p, u) => { u.share = !!p.on; u.caseData = p.on ? cleanCase(p.caseData) : null; save(u); log(u.name, p.on ? 'وافق على مشاركة الملخص' : 'أوقف المشاركة'); return self(u); },
+    'me.case': (p, u) => { if (!u.share) throw err('المشاركة غير مفعّلة'); u.caseData = cleanCase(p.caseData); save(u); return self(u); },
+    'me.payRequest': (p, u) => { if (active(u)) throw err('اشتراكك مفعّل'); u.pay = { ...u.pay, status: 'pending', method: str(p.method, 60), ref: str(p.ref, 80), requestedAt: now() }; save(u); log(u.name, 'أرسل طلب تفعيل'); return self(u); },
+    'me.redeem': (p, u) => {
+      const code = str(p.code, 20).toUpperCase(), c = code && db.get('codes', code);
+      const k = 'code|' + u.id, f = fails.get(k); if (f && f.n >= 10 && now() - f.at < 36e5) throw err('محاولات كثيرة. حاول بعد ساعة', 429);
+      if (!c || c.usedBy) { fails.set(k, { n: (f?.n || 0) + 1, at: now() }); throw err('الرمز غير صحيح أو مستخدم'); }
+      c.usedBy = u.name; c.uid = u.id; c.usedAt = now(); db.put('codes', code, c);
+      grant(u, c.days, c.amount || 0, 'رمز تفعيل', code); save(u); log(u.name, `فعّل الاشتراك بالرمز ${code}`); return self(u);
+    },
+    'me.readMessages': (_p, u) => { (u.messages || []).forEach(m => m.read = true); save(u); return self(u); },
+    'me.password': async (p, u, _ip, key) => { if (!await env.verify(String(p.old || ''), u.pass)) throw err('كلمة المرور الحالية غير صحيحة'); u.pass = await env.hash(checkPw(p.new)); u.mustChange = false; save(u); endSessions(u.id, key); return self(u); },
+    'me.delete': async (p, u) => { if (u.role !== 'user') throw err('لا يمكن حذف حساب الإدارة من هنا'); if (!await env.verify(String(p.password || ''), u.pass)) throw err('كلمة المرور غير صحيحة'); endSessions(u.id); db.del('users', u.id); db.all('payments').filter(x => x.uid === u.id).forEach(x => db.put('payments', x.id, { ...x, uid: null, name: 'حساب محذوف' })); db.all('codes').filter(x => x.uid === u.id).forEach(x => db.put('codes', x.code, { ...x, uid: null, usedBy: 'حساب محذوف' })); db.all('log').filter(x => x.who === u.name).forEach(x => db.put('log', x.id, { ...x, who: 'حساب محذوف' })); return { ok: true }; },
+    'auth.logout': (_p, _u, _ip, key) => { db.del('sessions', key); return { ok: true }; },
+  };
+  const cleanCase = c => c ? Object.fromEntries(['code', 'age', 'gender', 'education', 'job', 'marital', 'reason', 'therapy', 'meds'].map(k => [k, str(String(c[k] ?? ''), 500)])) : null;
+  const staff = { // المدير والمختص
+    'admin.list': (_p, a) => ({ users: db.all('users').filter(u => u.role === 'user').map(u => forStaff(u, a.role)).sort((x, y) => y.createdAt - x.createdAt) }),
+    'admin.get': (p, a) => { const u = touch(p.id); if (u.share && a.role !== 'admin') log(a.name, `فتح ملف ${u.name}`); return forStaff(u, a.role, true); },
+    'admin.clinic': (p, a) => { const u = touch(p.id); u.clinic = { diagnosis: str(p.diagnosis, 2000), notes: str(p.notes, 8000), show: !!p.show, by: a.name, at: now() }; save(u); log(a.name, `حدّث ملف ${u.name}`); return forStaff(u, a.role, true); },
+    'admin.message': (p, a) => { const text = str(p.text, 1000); if (!text) throw err('اكتب الرسالة'); const to = p.id === 'all' ? db.all('users').filter(u => u.role === 'user') : [touch(p.id)]; to.forEach(u => { addMsg(u, text, a.name); save(u); }); log(a.name, p.id === 'all' ? `أرسل رسالة إلى ${to.length} مشاركًا` : `أرسل رسالة إلى ${to[0].name}`); return { count: to.length }; },
+  };
+  const admin = {
+    'admin.finance': () => ({ payments: db.all('payments').sort((a, b) => b.at - a.at), codes: db.all('codes').sort((a, b) => b.at - a.at) }),
+    'admin.activate': (p, a) => { const u = touch(p.id); grant(u, num(p.days, 1, 730), num(p.amount || 0, 0, 1e9), str(p.method, 60) || 'يدوي', str(p.ref, 80)); addMsg(u, 'تم تفعيل اشتراكك. البرنامج مفتوح الآن، بالتوفيق.', settings().platformName); save(u); log(a.name, `فعّل اشتراك ${u.name}`); return forStaff(u, a.role, true); },
+    'admin.deactivate': (p, a) => { const u = touch(p.id); u.pay = { ...u.pay, status: 'none', until: null }; save(u); log(a.name, `أوقف اشتراك ${u.name}`); return forStaff(u, a.role, true); },
+    'admin.codes': (p, a) => { const n = num(p.count, 1, 50), out = []; for (let i = 0; i < n; i++) { const code = env.code(); db.put('codes', code, { code, days: num(p.days, 1, 730), amount: num(p.amount || 0, 0, 1e9), at: now() }); out.push(code); } log(a.name, `أنشأ ${n} رموز تفعيل`); return { codes: out }; },
+    'admin.codeDelete': (p, a) => { const c = db.get('codes', str(p.code, 20)); if (!c || c.usedBy) throw err('لا يمكن حذف رمز مستخدم'); db.del('codes', c.code); return { ok: true }; },
+    'admin.resetPassword': async (p, a) => { const u = db.get('users', String(p.id)); if (!u || u.id === a.id) throw err('حساب غير صالح'); const pw = env.code().toLowerCase(); u.pass = await env.hash(pw); u.mustChange = true; save(u); endSessions(u.id); log(a.name, `أعاد تعيين كلمة مرور ${u.name}`); return { password: pw }; },
+    'admin.delete': (p, a) => { const u = db.get('users', String(p.id)); if (!u || u.id === a.id) throw err('لا يمكن حذف هذا الحساب'); endSessions(u.id); db.del('users', u.id); log(a.name, `حذف حساب ${u.name}`); return { ok: true }; },
+    'admin.settings': (p, a) => {
+      const s = settings(), o = { ...s };
+      for (const k of ['platformName', 'specialist', 'contact', 'emergency', 'currency', 'headFont', 'bodyFont']) if (k in p) o[k] = str(p[k], 120);
+      for (const k of ['payInfo', 'announcement']) if (k in p) o[k] = str(p[k], 1000);
+      if ('requirePrepay' in p) o.requirePrepay = !!p.requirePrepay; if ('price' in p) o.price = num(p.price, 0, 1e9); if ('accessDays' in p) o.accessDays = num(p.accessDays, 1, 730);
+      if (!o.platformName) throw err('اسم المنصة مطلوب'); db.put('kv', 'settings', o); log(a.name, 'حدّث الإعدادات'); return o;
+    },
+    'admin.content': (p, a) => {
+      const c = content(), ex = EXERCISES.find(e => e.id === p.id), sc = scaleOf(p.id); if (!ex && !sc) throw err('محتوى غير معروف');
+      if (p.reset) delete c[p.id];
+      else if (ex) { const steps = (Array.isArray(p.steps) ? p.steps : []).map(s => str(s, 500)).filter(Boolean).slice(0, 12); if (!str(p.name) || !str(p.question) || !steps.length) throw err('الاسم والخطوات وسؤال التأمل مطلوبة'); c[p.id] = { name: str(p.name, 80), why: str(p.why, 800), steps, question: str(p.question, 300) }; }
+      else { const items = (Array.isArray(p.items) ? p.items : []).map(s => str(s, 250)); if (items.length !== 6 || items.some(x => !x)) throw err('المقياس يحتاج ست عبارات'); c[p.id] = { items }; }
+      db.put('kv', 'content', c); log(a.name, `${p.reset ? 'استعاد النص الأصلي' : 'عدّل نص'} «${(ex || sc).name}»`); return c;
+    },
+    'admin.staff': () => ({ staff: db.all('users').filter(u => u.role !== 'user').map(u => ({ id: u.id, name: u.name, username: u.username, role: u.role, lastSeen: u.lastSeen })), log: db.all('log').sort((a, b) => b.at - a.at).slice(0, 60) }),
+    'admin.staffAdd': async (p, a) => { const u = await newUser(p.name, p.username, p.password, p.role === 'admin' ? 'admin' : 'therapist'); u.mustChange = true; save(u); log(a.name, `أضاف ${u.name} إلى الفريق`); return { ok: true }; },
+  };
+  return {
+    newUser, settings,
+    async call(action, payload = {}, token, ip = '') {
+      if (Object.hasOwn(open, action)) return open[action](payload, null, ip);
+      const key = token ? await env.digest(token) : '', s = key && db.get('sessions', key), u = s && s.exp > now() ? db.get('users', s.uid) : null;
+      if (!u) throw err('انتهت الجلسة. سجّل الدخول من جديد', 401);
+      const fn = Object.hasOwn(me, action) ? me[action] : u.role !== 'user' && Object.hasOwn(staff, action) ? staff[action] : u.role === 'admin' && Object.hasOwn(admin, action) ? admin[action] : null;
+      if (!fn) throw err('لا تملك صلاحية لهذا الإجراء', 403);
+      return fn(payload && typeof payload === 'object' ? payload : {}, u, ip, key);
+    },
+  };
+}
