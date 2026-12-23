@@ -53,3 +53,8 @@ test('معايير التعافي', () => {
 });
 test('سلامة المحتوى', () => { assert.equal(EXERCISES.length, 24); assert.equal(SCALES.length, 8); for (let w = 1; w < 9; w++) assert.equal(EXERCISES.filter(e => e.week === w).length, 3); for (const e of EXERCISES) for (const s of e.scales) assert.ok(SCALES.some(x => x.id === s)); for (const s of SCALES) assert.ok(EXERCISES.some(e => e.scales.includes(s.id)), s.id); });
 test('ملف Excel يبدأ بتوقيع ZIP', async () => { const b = new Uint8Array(await xlsx([{ name: 'أ', rows: [['س'], ['<&">'], [5]] }]).arrayBuffer()); assert.deepEqual([...b.slice(0, 4)], [80, 75, 3, 4]); });
+test('الكشيدة لا تغيّر الكلمة ولا تأتي بعد حرف لا يتصل', async () => {
+  const { PLAIN, stretch } = await import('../public/js/kashida.js');
+  for (const [p, k] of PLAIN) { assert.equal(k.replace(/ـ/g, ''), p); assert.equal(k.split('ـ').length, 2, k); assert.doesNotMatch(k, /[اأإآدذرزوؤةىء\u064b-\u0652]ـ|لـا|لـ[أإآ]|ـ$/, k); }
+  assert.equal(stretch('القلق'), 'القلـق'); assert.equal(stretch('سارة'), 'سارة');
+});
