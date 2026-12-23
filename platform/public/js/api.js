@@ -36,5 +36,5 @@ export function resetDemo() { ['demo:db:v2', 'demo:token'].forEach(store.del); t
 
 export async function saveFile(name, blob) {
   if (window.claude?.use) { const d = await window.claude.use('downloads'); if (!d) throw new Error('التنزيل غير متاح في هذا العرض'); return d.save({ filename: name, data: blob }); }
-  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name }); document.body.append(a); a.click(); setTimeout(() => { a.remove(); URL.revokeObjectURL(a.href); }, 30000);
 }
