@@ -6,6 +6,9 @@ import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { createCore } from './public/js/core.js';
 import { makePush } from './push.mjs';
+import { connect } from 'node:tls';
+import { connect as plain } from 'node:net';
+import { makeMailCheck, makeMailer } from './mail.mjs';
 import { secure } from './secure.mjs';
 import { HEAD, SCHEMA, indexHtml, manifest, sid, setSid } from './web.mjs';
 
@@ -25,6 +28,12 @@ const env = secure();
 // عنوان المنصة يُطلب في توقيع الإشعارات. ضعه في PUBLIC_URL، وإلا يُؤخذ من أول طلب HTTPS
 let site = process.env.PUBLIC_URL || db.get('kv', 'site') || '';
 env.push = makePush(db, () => site || 'https://example.com');
+env.mailCheck = makeMailCheck(() => readFile(join(PUB, 'data/mail-block.txt'), 'utf8'));
+const TEST = process.env.MAIL_TEST_PORT; // خادم بريد وهمي للفحص فقط
+env.mail = makeMailer((host, port) => new Promise((ok, no) => {
+  const s = TEST ? plain(+port, host, () => ok(io)) : connect({ host, port, servername: host }, () => ok(io)); s.setEncoding('utf8'); const it = s[Symbol.asyncIterator]();
+  const io = { write: x => new Promise((y, n) => s.write(x, e => e ? n(e) : y())), read: async () => { const r = await it.next(); return r.done ? null : r.value; }, close: () => s.destroy() }; s.once('error', no);
+}), ...(TEST ? ['127.0.0.1', TEST] : []));
 const core = createCore(db, env);
 const tick = () => core.tick().catch(e => console.error('الإشعارات:', e.message));
 setInterval(tick, 20000).unref(); tick();

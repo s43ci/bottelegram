@@ -1,6 +1,8 @@
 // نسخة Cloudflare Workers: الملفات من Static Assets، والبيانات كلها في Durable Object واحد (SQLite).
 import { DurableObject } from 'cloudflare:workers';
 import { createCore } from './public/js/core.js';
+import { connect } from 'cloudflare:sockets';
+import { makeMailCheck, makeMailer } from './mail.mjs';
 import { makePush } from './push.mjs';
 import { secure } from './secure.mjs';
 import { HEAD, SCHEMA, indexHtml, manifest, sid, setSid } from './web.mjs';
@@ -16,10 +18,12 @@ export class Platform extends DurableObject {
       all: c => q('SELECT json FROM docs WHERE coll=?', c).map(r => JSON.parse(r.json)), allEntries: c => q('SELECT id,json FROM docs WHERE coll=?', c).map(r => [r.id, JSON.parse(r.json)]),
     };
     this.site = env.PUBLIC_URL || db.get('kv', 'site') || '';
-    this.core = createCore(db, { ...secure(), push: makePush(db, () => this.site || 'https://example.com', env.PUSH_TEST_HOST) });
+    const dial = (hostname, port) => { const s = connect({ hostname, port: +port }, { secureTransport: env.MAIL_TEST_PORT ? 'off' : 'on' }), w = s.writable.getWriter(), r = s.readable.getReader(), enc = new TextEncoder(), dec = new TextDecoder(); s.closed.catch(() => {}); return { write: x => w.write(enc.encode(x)), read: async () => { const { value, done } = await r.read(); return done ? null : dec.decode(value, { stream: true }); }, close: () => s.close() }; };
+    const mail = makeMailer(dial, ...(env.MAIL_TEST_PORT ? ['127.0.0.1', env.MAIL_TEST_PORT] : [])), mailCheck = makeMailCheck(async () => (await env.ASSETS.fetch('https://x/data/mail-block.txt')).text(), (u, o) => fetch(u, o));
+    this.core = createCore(db, { ...secure(), mail, mailCheck, push: makePush(db, () => this.site || 'https://example.com', env.PUSH_TEST_HOST) });
     ctx.blockConcurrencyWhile(async () => {
       this.ready = db.all('users').some(u => u.role === 'admin');
-      if (!this.ready && env.ADMIN_PASSWORD) { await this.core.newUser('المدير', (env.ADMIN_USER || 'admin').toLowerCase(), env.ADMIN_PASSWORD, 'admin'); this.ready = true; }
+      if (!this.ready && env.ADMIN_PASSWORD) { const u = await this.core.newUser('المدير', (env.ADMIN_USER || 'admin').toLowerCase(), env.ADMIN_PASSWORD, 'admin'); if (env.ADMIN_TEMP) db.put('users', u.id, { ...u, mustChange: true }); this.ready = true; }
       if (await ctx.storage.getAlarm() === null) await ctx.storage.setAlarm(Date.now() + MIN);
     }).catch(e => { this.fault = e.public ? e.message : ''; console.error(e); });
   }

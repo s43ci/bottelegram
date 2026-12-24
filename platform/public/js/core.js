@@ -49,7 +49,7 @@ export function createCore(db, env) {
   const active = u => !settings().requirePrepay || (u.pay?.status === 'active' && (!u.pay.until || u.pay.until > now()));
   const payState = u => u.pay?.status === 'active' && u.pay.until && u.pay.until <= now() ? 'expired' : (u.pay?.status || 'none');
   const self = u => ({ id: u.id, name: u.name, username: u.username, role: u.role, createdAt: u.createdAt, progress: u.progress, share: !!u.share, active: active(u),
-    pay: { ...u.pay, status: payState(u) }, diagnosis: u.clinic?.show ? u.clinic.diagnosis : null, messages: (u.messages || []).slice(-30), mustChange: !!u.mustChange, remind: u.remind || { on: false, at: '19:00' }, devices: env.push ? subsOf(u.id).length : 0 });
+    pay: { ...u.pay, status: payState(u) }, diagnosis: u.clinic?.show ? u.clinic.diagnosis : null, messages: (u.messages || []).slice(-30), mustChange: !!u.mustChange, remind: u.remind || { on: false, at: '19:00' }, devices: env.push ? subsOf(u.id).length : 0, ...(u.role === 'admin' ? { mail: { can: !!env.mail, user: db.get('kv', 'mail')?.user || '' } } : {}) });
   // —— الإشعارات: كل إشعار يدخل طابورًا محفوظًا، ويُعاد إرساله حتى يصل أو يمر يوم ——
   const subsOf = uid => db.all('subs').filter(s => s.uid === uid), dropSubs = uid => subsOf(uid).forEach(s => db.del('subs', s.id));
   const WAIT = [15e3, 6e4, 3e5, 9e5, 18e5, 36e5]; let flushing = null;
@@ -84,7 +84,7 @@ export function createCore(db, env) {
   };
   // ما يراه المختص: لا شيء سريري من دون موافقة المشارك
   const forStaff = (u, role, full) => {
-    const o = { id: u.id, name: u.name, username: u.username, createdAt: u.createdAt, lastSeen: u.lastSeen, share: !!u.share, sample: !!u.sample };
+    const o = { id: u.id, name: u.name, username: u.username, mailOk: u.mailOk, createdAt: u.createdAt, lastSeen: u.lastSeen, share: !!u.share, sample: !!u.sample };
     if (role === 'admin') o.pay = { ...u.pay, status: payState(u) }; else o.pay = { status: payState(u) };
     if (u.share) {
       const r = report(u.progress);
@@ -95,14 +95,31 @@ export function createCore(db, env) {
     return o;
   };
   const checkPw = p => { if (typeof p !== 'string' || p.length < 8 || p.length > 200) throw err('كلمة المرور 8 أحرف على الأقل'); return p; };
-  const newUser = async (name, username, password, role) => {
-    username = str(username, 40).toLowerCase(); name = str(name, 60);
+  const newUser = async (name, username, password, role, mail) => {
+    username = str(username, 120).toLowerCase(); name = str(name, 60);
     if (!name) throw err('اكتب الاسم أو الرمز المستعار');
-    if (!/^[a-z0-9._-]{3,40}$/.test(username)) throw err('اسم الدخول: 3 أحرف إنكليزية أو أرقام على الأقل، من دون فراغات');
-    const pass = await env.hash(checkPw(password));
-    if (byName(username)) throw err('اسم الدخول مستخدم، جرّب غيره');
+    if (!mail && !/^[a-z0-9._-]{3,40}$/.test(username)) throw err('اسم الدخول: 3 أحرف إنكليزية أو أرقام على الأقل، من دون فراغات');
+    const pass = await env.hash(checkPw(password)); if (byName(username)) throw err(mail ? 'لديك حساب بهذا البريد. ادخل بكلمة مرورك' : 'اسم الدخول مستخدم، جرّب غيره');
+    return addUser(name, username, pass, role);
+  };
+  const addUser = (name, username, pass, role) => {
     const u = { id: env.id(), name, username, role, pass, createdAt: now(), lastSeen: now(), progress: { scales: {}, exercises: {}, sessions: {}, daily: {}, startedAt: null }, share: false, pay: { status: 'none' }, messages: [] };
     db.put('users', u.id, u); return u;
+  };
+  // البريد: صيغة سليمة، ثم نطاق حقيقي غير مؤقت، ثم رمز يصل إلى صاحبه
+  const TYPO = { 'gmial.com': 'gmail.com', 'gmai.com': 'gmail.com', 'gamil.com': 'gmail.com', 'gnail.com': 'gmail.com', 'gmail.con': 'gmail.com', 'gmail.co': 'gmail.com', 'gmail.cm': 'gmail.com', 'gmaill.com': 'gmail.com', 'gmil.com': 'gmail.com', 'hotmial.com': 'hotmail.com', 'hotmail.con': 'hotmail.com', 'hotmai.com': 'hotmail.com', 'yaho.com': 'yahoo.com', 'yahoo.con': 'yahoo.com', 'outlok.com': 'outlook.com', 'outlook.con': 'outlook.com', 'iclod.com': 'icloud.com', 'icloud.con': 'icloud.com' };
+  const mailOf = async v => {
+    const e = str(v, 121).toLowerCase(), d = e.split('@')[1]; if (e.length > 120 || !/^[a-z0-9_%+-]+(\.[a-z0-9_%+-]+)*@([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,24}$/.test(e)) throw err('اكتب بريدًا صحيحًا، مثل name@gmail.com');
+    if (TYPO[d]) throw err(`هل تقصد ${e.split('@')[0]}@${TYPO[d]}؟ صحّح البريد ثم أكمل`);
+    const r = env.mailCheck ? await env.mailCheck(d) : 'ok'; if (r === 'temp') throw err('هذا بريد مؤقت. استعمل بريدك الحقيقي'); if (r === 'none') throw err('هذا البريد غير موجود. تأكد من كتابته'); return e;
+  };
+  const limit = (k, n, ms, msg) => { if (fails.size > 5000) fails.clear(); const f = fails.get(k), live = f && now() - f.at < ms; if (live && f.n >= n) throw err(msg, 429); fails.set(k, { n: live ? f.n + 1 : 1, at: live ? f.at : now() }); };
+  const letter = (code, note) => ({ subject: code ? `رمز التأكيد ${code}` : 'محاولة تسجيل ببريدك', text: `${code ? `رمزك: ${code}\n` : ''}${note}`, html: `<div dir="rtl" style="font-family:Tahoma,Arial,sans-serif;max-width:420px;margin:auto;padding:24px;color:#1d2440;text-align:center"><h2 style="margin:0 0 12px">${settings().platformName.replace(/[<>&"]/g, '')}</h2>${code ? `<p style="font-size:34px;letter-spacing:8px;font-weight:bold;background:#e8f0ff;color:#2563eb;border-radius:14px;padding:16px;margin:16px 0" dir="ltr">${code}</p>` : ''}<p style="color:#5a6482;line-height:1.7">${note}</p></div>` });
+  const post = async (to, m) => { const c = db.get('kv', 'mail'); try { await env.mail({ ...c, name: settings().platformName }, { to, ...m }); } catch (e) { console.error('البريد:', e.message); throw err(e.smtp >= 550 && e.smtp <= 553 ? 'هذا البريد لا يستقبل الرسائل. تأكد من كتابته' : 'تعذر إرسال الرمز الآن. حاول بعد قليل', 502); } };
+  const sendCode = async s => {
+    const code = env.pin(); s.codes = [...(s.codes || []).filter(t => now() - t < 36e5), now()]; if (s.codes.length > 5) throw err('طلبت رموزًا كثيرة. حاول بعد ساعة', 429);
+    s.pin = await env.digest(s.email + code); s.tries = 0; s.exp = now() + 15 * 6e4; db.put('signups', s.id, s);
+    const taken = byName(s.email); await post(s.email, taken ? letter('', 'لديك حساب مسجل بهذا البريد. ادخل بكلمة مرورك. إذا لم تكن أنت من حاول التسجيل فتجاهل هذه الرسالة.') : letter(code, 'اكتب الرمز في الصفحة خلال 15 دقيقة. إذا لم تطلبه فتجاهل هذه الرسالة.'));
   };
   const session = async u => { const token = env.token(); db.put('sessions', await env.digest(token), { uid: u.id, exp: now() + 30 * DAY }); return token; };
   const endSessions = (uid, except) => db.allEntries('sessions').forEach(([k, s]) => { if (s.uid === uid && k !== except) db.del('sessions', k); });
@@ -118,12 +135,24 @@ export function createCore(db, env) {
 
   const open = {
     'public.info': () => ({ settings: settings(), content: content(), push: env.push?.key || null, hasAdmin: db.all('users').some(u => u.role === 'admin') }),
-    'auth.register': async p => { const u = await newUser(p.name, p.username, p.password, 'user'); return { token: await session(u), user: self(u) }; },
+    'auth.register': async (p, _u, ip) => {
+      const name = str(p.name, 60); if (!name) throw err('اكتب الاسم أو الرمز المستعار'); checkPw(p.password); limit('reg|' + ip, 12, 6e5, 'محاولات كثيرة. انتظر 10 دقائق ثم حاول'); const email = await mailOf(p.email);
+      if (!env.mail || !db.get('kv', 'mail')) { const u = await newUser(name, email, p.password, 'user', true); return { token: await session(u), user: self(u) }; }
+      const id = await env.digest(email), old = db.get('signups', id); db.allEntries('signups').forEach(([k, s]) => { if (s.exp < now() - 36e5) db.del('signups', k); });
+      if (old && now() - old.codes.at(-1) < 45e3) throw err('أرسلنا رمزًا قبل لحظات. انتظر دقيقة ثم حاول', 429);
+      await sendCode({ id, email, name, pass: await env.hash(p.password), codes: old?.codes }); return { verify: email };
+    },
+    'auth.resend': async (p, _u, ip) => { limit('reg|' + ip, 12, 6e5, 'محاولات كثيرة. انتظر 10 دقائق ثم حاول'); const s = db.get('signups', await env.digest(str(p.email, 120).toLowerCase())); if (!s) throw err('ابدأ التسجيل من جديد'); if (now() - s.codes.at(-1) < 45e3) throw err('انتظر دقيقة قبل طلب رمز جديد', 429); await sendCode(s); return { ok: true }; },
+    'auth.verify': async p => {
+      const email = str(p.email, 120).toLowerCase(), pin = await env.digest(email + str(p.code, 12).replace(/\D/g, '')), s = db.get('signups', await env.digest(email)); if (!s || s.exp < now()) throw err('انتهت صلاحية الرمز. اطلب رمزًا جديدًا');
+      if (s.tries >= 5) throw err('محاولات كثيرة. اطلب رمزًا جديدًا', 429); if (s.pin !== pin || byName(email)) { s.tries++; db.put('signups', s.id, s); throw err('الرمز غير صحيح'); }
+      const u = addUser(s.name, email, s.pass, 'user'); u.mailOk = true; save(u); db.del('signups', s.id); return { token: await session(u), user: self(u) };
+    },
     'auth.login': async (p, _u, ip) => {
-      const username = str(p.username, 40).toLowerCase(), key = username + '|' + ip, f = fails.get(key);
+      const username = str(p.username, 120).toLowerCase(), key = username + '|' + ip, f = fails.get(key);
       if (f && f.n >= 6 && now() - f.at < 10 * 6e4) throw err('محاولات كثيرة. انتظر 10 دقائق ثم حاول', 429);
       const u = byName(username), ok = await env.verify(String(p.password || '').slice(0, 200), u?.pass);
-      if (!u || !ok) { if (fails.size > 5000) fails.clear(); fails.set(key, { n: (f && now() - f.at < 10 * 6e4 ? f.n : 0) + 1, at: now() }); throw err('اسم الدخول أو كلمة المرور غير صحيحة', 401); }
+      if (!u || !ok) { if (fails.size > 5000) fails.clear(); fails.set(key, { n: (f && now() - f.at < 10 * 6e4 ? f.n : 0) + 1, at: now() }); throw err('البريد أو كلمة المرور غير صحيحة', 401); }
       fails.delete(key); u.lastSeen = now(); save(u); return { token: await session(u), user: self(u) };
     },
   };
@@ -197,6 +226,12 @@ export function createCore(db, env) {
     'admin.codeDelete': (p, a) => { const c = db.get('codes', str(p.code, 20)); if (!c || c.usedBy) throw err('لا يمكن حذف رمز مستخدم'); db.del('codes', c.code); return { ok: true }; },
     'admin.resetPassword': async (p, a) => { const u = db.get('users', String(p.id)); if (!u || u.id === a.id) throw err('حساب غير صالح'); const pw = env.code().toLowerCase(); u.pass = await env.hash(pw); u.mustChange = true; save(u); endSessions(u.id); log(a.name, `أعاد تعيين كلمة مرور ${u.name}`); return { password: pw }; },
     'admin.delete': (p, a) => { const u = db.get('users', String(p.id)); if (!u || u.id === a.id) throw err('لا يمكن حذف هذا الحساب'); endSessions(u.id); dropSubs(u.id); db.del('users', u.id); log(a.name, `حذف حساب ${u.name}`); return { ok: true }; },
+    'admin.mail': async (p, a) => {
+      if (p.off) { db.del('kv', 'mail'); log(a.name, 'أوقف رمز التأكيد'); return self(a); } if (!env.mail) throw err('غير متاح في هذه النسخة');
+      const user = str(p.user, 120).toLowerCase(), pass = str(p.pass, 60).replace(/\s/g, ''); if (!/^[^\s<>@]+@[^\s<>@]+\.[a-z]{2,}$/.test(user)) throw err('اكتب بريد Gmail كاملًا'); if (pass.length !== 16) throw err('كلمة مرور التطبيق 16 حرفًا، وهي غير كلمة مرور Gmail');
+      try { await env.mail({ user, pass, name: settings().platformName }, { to: user, ...letter('123456', 'هذه رسالة تجربة. رمز التأكيد يعمل الآن.') }); } catch (e) { console.error('البريد:', e.message); throw err(e.smtp === 535 || e.smtp === 534 ? 'رفض Gmail الدخول. تأكد من البريد وكلمة مرور التطبيق' : 'تعذر الاتصال بـ Gmail. حاول بعد قليل', 502); }
+      db.put('kv', 'mail', { user, pass }); log(a.name, 'فعّل رمز التأكيد'); return self(a);
+    },
     'admin.settings': (p, a) => {
       const s = settings(), o = { ...s };
       for (const k of ['platformName', 'specialist', 'contact', 'emergency', 'currency', 'headFont', 'bodyFont']) if (k in p) o[k] = str(p[k], 120);
