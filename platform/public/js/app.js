@@ -4,12 +4,13 @@ import { S, api, loadPriv, savePriv, applyFonts } from './state.js';
 import { DEMO, store, resetDemo } from './api.js';
 import { userNav, userView, userActs, currentTool } from './user.js';
 import { adminNav, adminView, adminActs, adminHas, loadAdmin } from './admin.js';
+import { syncPush, leavePush, nudge, notifyActs, remindAt } from './notify.js';
 import { toolAct, stopTimer, refreshLetter } from './tools.js';
 
 const app = $('#app'), staff = () => S.user && S.user.role !== 'user', parse = () => { const h = location.hash.slice(1), i = h.indexOf('-'); return i < 0 ? [h, ''] : [h.slice(0, i), h.slice(i + 1)]; };
 const logo = (c = '') => html`<svg class="logo ${c}" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="13"/><circle cx="20" cy="16" r="7"/><path d="M7 25.5c4.300-3 8.700-3 13 0s8.700 3 13 0M12 31.500c2.700-1.800 5.300-1.800 8 0s5.300 1.800 8 0"/></svg>`;
-S.theme = store.get('theme') ?? 'light'; S.zoom = store.get('zoom') || '1';
-const look = () => { const r = document.documentElement; if (S.theme) r.dataset.theme = S.theme; r.style.setProperty('--zoom', S.zoom); }; look();
+S.zoom = store.get('zoom') || '1';
+const look = () => { document.documentElement.style.setProperty('--zoom', S.zoom); }; look();
 
 function landing() {
   const s = S.info.settings, W = [['storm', 'صعوبة تنظيم الانفعالات', 'حين يقودك الشعور قبل أن تفكر'], ['wave', 'القلق', 'موج يرتفع قبل أن يحدث شيء'], ['flame', 'الغضب', 'شرارة صغيرة تكبر بسرعة'], ['rain', 'المزاج الحزين', 'غيمة ثقيلة تطول']];
@@ -50,17 +51,18 @@ async function route() {
 }
 const reload = async () => { await loadAdmin(...S.route); closeModal(); draw(); };
 function fail(e) { if (e?.code === 401 && S.user) { S.user = null; location.hash = ''; draw(true); authBox('login'); } if (!e?.code && !(e instanceof Error)) e = new Error('أُلغيت العملية'); console.warn(e); toast(e.message || 'حدث خطأ غير متوقع', 1); }
-async function enter(u) { S.user = u; if (!staff()) loadPriv(); S.adm = {}; S.now = null; closeModal(); if (location.hash) history.replaceState(null, '', location.pathname + location.search); await route(); }
+async function enter(u) { S.user = u; if (!staff()) loadPriv(); S.adm = {}; S.now = null; closeModal(); if (location.hash) history.replaceState(null, '', location.pathname + location.search); await route(); greet(); }
+async function greet() { await syncPush(); if (S.route[0] === 'prefs') draw(); setTimeout(nudge, 1200); }
 async function toolRedraw() { savePriv(); draw(); }
 
 const acts = {
   close: closeModal, async confirmed() { closeModal(); await confirmBox.fn?.(); }, auth(el) { authBox(el.dataset.v); }, resetdemo: resetDemo,
   async demo(el) { const r = await api('auth.login', { username: el.dataset.v, password: 'demo1234' }); await enter(r.user); },
-  async logout() { await api('auth.logout'); S.user = null; location.hash = ''; draw(true); },
+  async logout() { await leavePush(); await api('auth.logout'); S.user = null; location.hash = ''; draw(true); },
   menu() { modal(html`<h2>المزيد</h2><div class="list">${[...adminNav().slice(4), ['prefs', 'user', 'حسابي']].map(([h, i, t]) => html`<a class="navrow" href="#${h}"><span class="chipi">${duo(i)}</span><span><b>${t}</b></span>${icon('next')}</a>`)}</div>`); },
-  theme(el) { S.theme = el.dataset.v; store.set('theme', S.theme); if (!S.theme) delete document.documentElement.dataset.theme; look(); draw(); }, zoom(el) { S.zoom = el.dataset.v; store.set('zoom', S.zoom); look(); draw(); },
+  zoom(el) { S.zoom = el.dataset.v; store.set('zoom', S.zoom); look(); draw(); },
   rstep(el) { const i = el.parentNode.querySelector('input'), unset = el.closest('.rate').dataset.z === '0'; setRate(i, unset ? +i.value : Math.max(0, Math.min(10, +i.value + +el.dataset.v)), true); },
-  ...userActs(render), ...adminActs(render, reload),
+  ...userActs(render), ...adminActs(render, reload), ...notifyActs(render),
 };
 function setRate(i, v, done) {
   const id = i.dataset.rate; i.value = v; rateLive(i.closest('.rate'), v); if (id === 'jlevel') { S.jd.level = v; return; }
@@ -87,7 +89,7 @@ document.addEventListener('click', ev => { const t = ev.target; if (t.dataset?.r
 document.addEventListener('change', async ev => {
   const t = ev.target; try {
     if (t.dataset.rate) { setRate(t, +t.value, true); return; }
-    if (t.id === 'po') { S.adm.f.o = t.value; draw(); } else if (t.id === 'headFont' || t.id === 'bodyFont') applyFonts($('#headFont').value, $('#bodyFont').value);
+    if (t.id === 'rat') await remindAt(t.value); else if (t.id === 'po') { S.adm.f.o = t.value; draw(); } else if (t.id === 'headFont' || t.id === 'bodyFont') applyFonts($('#headFont').value, $('#bodyFont').value);
     else if (t.id === 'fontfile' && t.files[0]) { const face = new FontFace('Trial', await t.files[0].arrayBuffer()); await face.load(); document.fonts.add(face); applyFonts('Trial', 'Trial'); toast('هذا شكل المنصة بخطك'); }
     else if (t.id === 'restore' && t.files[0]) { let o; try { o = JSON.parse(await t.files[0].text()); } catch { o = null; } if (!o || !Array.isArray(o.journal) || !Array.isArray(o.checkins)) throw new Error('هذا الملف ليس نسخة من بيانات المنصة'); t.value = ''; confirmBox('استرجاع النسخة؟', `تحل محل بياناتك الخاصة الحالية على هذا الجهاز. فيها ${o.journal.length} تسجيلًا.`, 'استرجع', () => { store.set('pv:' + S.user.id, JSON.stringify(o)); loadPriv(); draw(); toast('استُرجعت البيانات'); }, false); }
   } catch (e) { fail(t.id === 'fontfile' ? new Error('تعذر قراءة ملف الخط. جرّب OTF أو TTF أو WOFF2') : e); }
@@ -97,6 +99,6 @@ document.addEventListener('pointerover', show); document.addEventListener('focus
 $('#dlg').addEventListener('click', e => { if (e.target.id === 'dlg') closeModal(); }); $('#dlg').addEventListener('close', () => { S.jd = null; });
 addEventListener('hashchange', () => route().catch(fail));
 (async () => {
-  try { S.info = await api('public.info'); applyFonts(S.info.settings.headFont, S.info.settings.bodyFont); if (!DEMO) document.title = S.info.settings.platformName; try { S.user = await api('me.get'); } catch (e) { if (e.code !== 401) throw e; } if (S.user && !staff()) loadPriv(); await route(); }
+  try { S.info = await api('public.info'); applyFonts(S.info.settings.headFont, S.info.settings.bodyFont); if (!DEMO) document.title = S.info.settings.platformName; try { S.user = await api('me.get'); } catch (e) { if (e.code !== 401) throw e; } if (S.user && !staff()) loadPriv(); await route(); if (S.user) greet(); }
   catch (e) { console.error(e); app.innerHTML = html`<div class="boot"><p>${e.message}</p><button class="btn" id="retry">حاول مجددًا</button></div>`; $('#retry').onclick = () => location.reload(); }
 })();

@@ -90,7 +90,7 @@ export function adminActs(render, reload) {
     forms: {
       async activate(f) { await api('admin.activate', { ...f, id: S.adm.act }); closeModal(); await reload(); toast('فُعّل الاشتراك ووصلته رسالة'); }, async codes(f) { const r = await api('admin.codes', f); await reload(); toast(`أُنشئ ${r.codes.length}`); },
       async clinic(f) { S.adm.person = await api('admin.clinic', { id: S.adm.person.id, diagnosis: f.diagnosis, notes: f.notes, show: !!f.show }); render(); toast('حُفظ الملف'); },
-      async message(f) { const r = await api('admin.message', f); S.adm.to = null; render(); toast(`أُرسلت إلى ${plural(r.count, 'مشارك واحد', 'مشاركَين', 'مشاركين', 'مشاركًا')}`); },
+      async message(f) { const r = await api('admin.message', f); S.adm.to = null; render(); toast(`أُرسلت إلى ${plural(r.count, 'مشارك واحد', 'مشاركَين', 'مشاركين', 'مشاركًا')}${r.pushed ? `، منهم ${r.pushed} بإشعار على الجهاز` : ''}`); },
       async staff(f) { await api('admin.staffAdd', f); await reload(); toast('أُضيف العضو'); }, async settings(f) { S.info.settings = await api('admin.settings', { ...f, requirePrepay: !!f.requirePrepay }); applyFonts(S.info.settings.headFont, S.info.settings.bodyFont); render(); toast('حُفظت الإعدادات'); },
       async content(f) { const id = S.adm.ed; S.info.content = await api('admin.content', ex(id) ? { id, ...f, steps: f.steps.split('\n') } : { id, items: [0, 1, 2, 3, 4, 5].map(i => f['i' + i]) }); closeModal(); render(); toast('حُفظ التعديل'); },
     },

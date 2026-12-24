@@ -49,7 +49,37 @@ export function createCore(db, env) {
   const active = u => !settings().requirePrepay || (u.pay?.status === 'active' && (!u.pay.until || u.pay.until > now()));
   const payState = u => u.pay?.status === 'active' && u.pay.until && u.pay.until <= now() ? 'expired' : (u.pay?.status || 'none');
   const self = u => ({ id: u.id, name: u.name, username: u.username, role: u.role, createdAt: u.createdAt, progress: u.progress, share: !!u.share, active: active(u),
-    pay: { ...u.pay, status: payState(u) }, diagnosis: u.clinic?.show ? u.clinic.diagnosis : null, messages: (u.messages || []).slice(-30), mustChange: !!u.mustChange });
+    pay: { ...u.pay, status: payState(u) }, diagnosis: u.clinic?.show ? u.clinic.diagnosis : null, messages: (u.messages || []).slice(-30), mustChange: !!u.mustChange, remind: u.remind || { on: false, at: '19:00' }, devices: env.push ? subsOf(u.id).length : 0 });
+  // —— الإشعارات: كل إشعار يدخل طابورًا محفوظًا، ويُعاد إرساله حتى يصل أو يمر يوم ——
+  const subsOf = uid => db.all('subs').filter(s => s.uid === uid), dropSubs = uid => subsOf(uid).forEach(s => db.del('subs', s.id));
+  const WAIT = [15e3, 6e4, 3e5, 9e5, 18e5, 36e5]; let flushing = null;
+  const flush = () => flushing ||= (async () => {
+    for (;;) {
+      const due = db.all('outbox').filter(m => m.next <= now()).slice(0, 25); if (!due.length) return;
+      await Promise.all(due.map(async m => {
+        const s = db.get('subs', m.sub); if (!s || s.uid !== m.uid || now() - m.at > DAY) return db.del('outbox', m.id);
+        const code = await env.push.send(s, m.msg).catch(() => 0);
+        if (code === 404 || code === 410) { db.del('subs', s.id); return db.del('outbox', m.id); }
+        if ((code >= 200 && code < 300) || [400, 401, 403, 413].includes(code)) { if (code >= 300) console.error('رُفض إشعار:', code); return db.del('outbox', m.id); }
+        db.put('outbox', m.id, { ...m, n: m.n + 1, next: now() + WAIT[Math.min(m.n, WAIT.length - 1)] });
+      }));
+    }
+  })().finally(() => { flushing = null; });
+  // نص الإشعار عام دائمًا، لأنه يظهر على شاشة القفل
+  const notify = (uids, msg) => { if (!env.push) return 0; const to = db.all('subs').filter(s => uids.includes(s.uid)); to.forEach(s => { const id = env.id(); db.put('outbox', id, { id, uid: s.uid, sub: s.id, msg, n: 0, at: now(), next: now() }); }); if (to.length) (flushing || Promise.resolve()).then(flush).catch(e => console.error(e)); return new Set(to.map(s => s.uid)).size; };
+  const team = roles => db.all('users').filter(u => roles.includes(u.role)).map(u => u.id);
+  const local = (t, tz) => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(t).map(x => [x.type, x.value])); return { day: `${p.year}-${p.month}-${p.day}`, min: +p.hour * 60 + +p.minute }; };
+  const tick = async () => {
+    if (!env.push) return; const have = new Set(db.all('subs').map(s => s.uid));
+    for (const u of db.all('users')) {
+      const r = u.remind; if (!r?.on || !have.has(u.id)) continue;
+      const t = local(now(), r.tz), [h, m] = r.at.split(':'), late = t.min - (+h * 60 + +m); if (r.last === t.day || late < 0 || late > 180) continue;
+      u.remind = { ...r, last: t.day }; save(u);
+      const ex = Object.values(u.progress.exercises); if (ex.some(e => local(e.lastAt || e.at, r.tz).day === t.day)) continue;
+      notify([u.id], active(u) && ex.length < EXERCISES.length ? { title: 'خطوتك اليوم بانتظارك', body: 'دقائق قليلة تكفي. افتح تمرينك التالي.', url: '#program', tag: 'daily' } : { title: 'كيف يومك؟', body: 'خذ دقيقة وسجّل شعورك.', url: '#now', tag: 'daily' });
+    }
+    await flush();
+  };
   // ما يراه المختص: لا شيء سريري من دون موافقة المشارك
   const forStaff = (u, role, full) => {
     const o = { id: u.id, name: u.name, username: u.username, createdAt: u.createdAt, lastSeen: u.lastSeen, share: !!u.share, sample: !!u.sample };
@@ -85,7 +115,7 @@ export function createCore(db, env) {
   };
 
   const open = {
-    'public.info': () => ({ settings: settings(), content: content(), hasAdmin: db.all('users').some(u => u.role === 'admin') }),
+    'public.info': () => ({ settings: settings(), content: content(), push: env.push?.key || null, hasAdmin: db.all('users').some(u => u.role === 'admin') }),
     'auth.register': async p => { const u = await newUser(p.name, p.username, p.password, 'user'); return { token: await session(u), user: self(u) }; },
     'auth.login': async (p, _u, ip) => {
       const username = str(p.username, 40).toLowerCase(), key = username + '|' + ip, f = fails.get(key);
@@ -96,6 +126,19 @@ export function createCore(db, env) {
     },
   };
   const me = {
+    'me.pushOn': async (p, u) => {
+      if (!env.push) throw err('الإشعارات غير متاحة في هذه النسخة');
+      const s = { uid: u.id, endpoint: String(p.sub?.endpoint || ''), p256dh: String(p.sub?.keys?.p256dh || ''), auth: String(p.sub?.keys?.auth || ''), at: now() }; if (!env.push.valid(s)) throw err('هذا المتصفح لا يدعم الإشعارات. جرّب Chrome أو Edge');
+      s.id = await env.digest(s.endpoint); db.put('subs', s.id, s); if (p.old) { const o = await env.digest(String(p.old)); if (o !== s.id && db.get('subs', o)?.uid === u.id) db.del('subs', o); }
+      subsOf(u.id).sort((a, b) => b.at - a.at).slice(8).forEach(x => db.del('subs', x.id)); const f = db.get('users', u.id); if (!f.remind && f.role === 'user') { f.remind = { on: true, at: '19:00', tz: zone(p.tz) }; save(f); } return self(f);
+    },
+    'me.pushOff': async (p, u) => { const id = await env.digest(String(p.endpoint || '')); if (db.get('subs', id)?.uid === u.id) db.del('subs', id); return self(u); },
+    'me.pushTest': async (_p, u) => {
+      const l = env.push ? subsOf(u.id) : []; if (!l.length) throw err('فعّل الإشعارات أولًا'); const k = 'test|' + u.id, f = fails.get(k); if (f && now() - f.at < 4000) throw err('انتظر لحظة ثم جرّب'); fails.set(k, { n: 0, at: now() });
+      const r = await Promise.all(l.map(async s => { const c = await env.push.send(s, { title: 'الإشعارات تعمل', body: 'ستصلك التذكيرات والرسائل هنا.', url: '#prefs', tag: 'test' }).catch(() => 0); if (c === 404 || c === 410) db.del('subs', s.id); return c >= 200 && c < 300; }));
+      if (!r.some(Boolean)) throw err('تعذر إرسال الإشعار الآن. أوقف الإشعارات ثم فعّلها من جديد', 502); return self(u);
+    },
+    'me.remind': (p, u) => { if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(p.at)) throw err('اختر وقتًا صحيحًا'); const tz = zone(p.tz), t = local(now(), tz), [h, m] = p.at.split(':'); u.remind = { on: !!p.on, at: p.at, tz, last: t.min > +h * 60 + +m ? t.day : null }; save(u); return self(u); },
     'me.get': (_p, u) => { if (now() - (u.lastSeen || 0) > 6e4) { u.lastSeen = now(); save(u); } return self(u); },
     'me.scale': (p, u) => {
       const s = scaleOf(p.id); if (!s) throw err('مقياس غير معروف');
@@ -105,7 +148,8 @@ export function createCore(db, env) {
       (u.progress.scales[s.id] ||= []).push({ pct, at });
       if (u.progress.scales[s.id].length > 40) u.progress.scales[s.id].splice(1, 1);
       if (s.riskItem !== undefined) u.progress.risk = a[s.riskItem] >= 2 ? { at } : null;
-      u.progress.startedAt ||= at; save(u); return { user: self(u), pct, risk: s.riskItem !== undefined && a[s.riskItem] >= 2 };
+      u.progress.startedAt ||= at; save(u); if (u.share && u.progress.risk?.at === at) notify(team(['admin', 'therapist']), { title: 'مشارك يحتاج انتباهك', body: 'ظهر تنبيه جديد. افتح لوحة الإدارة.', url: '#overview' });
+      return { user: self(u), pct, risk: s.riskItem !== undefined && a[s.riskItem] >= 2 };
     },
     'me.exercise': (p, u) => {
       if (!active(u)) throw err('البرنامج يفتح بعد تفعيل الاشتراك', 402);
@@ -119,7 +163,7 @@ export function createCore(db, env) {
     'me.daily': (p, u) => { const d = num(p.day, 1, 56); if (p.on) u.progress.daily[d] = now(); else delete u.progress.daily[d]; save(u); return self(u); },
     'me.share': (p, u) => { u.share = !!p.on; u.caseData = p.on ? cleanCase(p.caseData) : null; save(u); log(u.name, p.on ? 'وافق على مشاركة الملخص' : 'أوقف المشاركة'); return self(u); },
     'me.case': (p, u) => { if (!u.share) throw err('المشاركة غير مفعّلة'); u.caseData = cleanCase(p.caseData); save(u); return self(u); },
-    'me.payRequest': (p, u) => { if (active(u)) throw err('اشتراكك مفعّل'); u.pay = { ...u.pay, status: 'pending', method: str(p.method, 60), ref: str(p.ref, 80), requestedAt: now() }; save(u); log(u.name, 'أرسل طلب تفعيل'); return self(u); },
+    'me.payRequest': (p, u) => { if (active(u)) throw err('اشتراكك مفعّل'); u.pay = { ...u.pay, status: 'pending', method: str(p.method, 60), ref: str(p.ref, 80), requestedAt: now() }; save(u); log(u.name, 'أرسل طلب تفعيل'); notify(team(['admin']), { title: 'طلب تفعيل جديد', body: 'راجعه من صفحة الدفع.', url: '#finance' }); return self(u); },
     'me.redeem': (p, u) => {
       const code = str(p.code, 20).toUpperCase(), c = code && db.get('codes', code);
       const k = 'code|' + u.id, f = fails.get(k); if (f && f.n >= 10 && now() - f.at < 36e5) throw err('محاولات كثيرة. حاول بعد ساعة', 429);
@@ -129,24 +173,25 @@ export function createCore(db, env) {
     },
     'me.readMessages': (_p, u) => { (u.messages || []).forEach(m => m.read = true); save(u); return self(u); },
     'me.password': async (p, u, _ip, key) => { if (!await env.verify(String(p.old || ''), u.pass)) throw err('كلمة المرور الحالية غير صحيحة'); u.pass = await env.hash(checkPw(p.new)); u.mustChange = false; save(u); endSessions(u.id, key); return self(u); },
-    'me.delete': async (p, u) => { if (u.role !== 'user') throw err('لا يمكن حذف حساب الإدارة من هنا'); if (!await env.verify(String(p.password || ''), u.pass)) throw err('كلمة المرور غير صحيحة'); endSessions(u.id); db.del('users', u.id); db.all('payments').filter(x => x.uid === u.id).forEach(x => db.put('payments', x.id, { ...x, uid: null, name: 'حساب محذوف' })); db.all('codes').filter(x => x.uid === u.id).forEach(x => db.put('codes', x.code, { ...x, uid: null, usedBy: 'حساب محذوف' })); db.all('log').filter(x => x.who === u.name).forEach(x => db.put('log', x.id, { ...x, who: 'حساب محذوف' })); return { ok: true }; },
+    'me.delete': async (p, u) => { if (u.role !== 'user') throw err('لا يمكن حذف حساب الإدارة من هنا'); if (!await env.verify(String(p.password || ''), u.pass)) throw err('كلمة المرور غير صحيحة'); endSessions(u.id); dropSubs(u.id); db.del('users', u.id); db.all('payments').filter(x => x.uid === u.id).forEach(x => db.put('payments', x.id, { ...x, uid: null, name: 'حساب محذوف' })); db.all('codes').filter(x => x.uid === u.id).forEach(x => db.put('codes', x.code, { ...x, uid: null, usedBy: 'حساب محذوف' })); db.all('log').filter(x => x.who === u.name).forEach(x => db.put('log', x.id, { ...x, who: 'حساب محذوف' })); return { ok: true }; },
     'auth.logout': (_p, _u, _ip, key) => { db.del('sessions', key); return { ok: true }; },
   };
+  const zone = z => { try { new Intl.DateTimeFormat('en', { timeZone: String(z) }); return String(z); } catch { return 'Asia/Baghdad'; } };
   const cleanCase = c => c ? Object.fromEntries(['code', 'age', 'gender', 'education', 'job', 'marital', 'reason', 'therapy', 'meds'].map(k => [k, str(String(c[k] ?? ''), 500)])) : null;
   const staff = { // المدير والمختص
     'admin.list': (_p, a) => ({ users: db.all('users').filter(u => u.role === 'user').map(u => forStaff(u, a.role)).sort((x, y) => y.createdAt - x.createdAt) }),
     'admin.get': (p, a) => { const u = touch(p.id); if (u.share && a.role !== 'admin') log(a.name, `فتح ملف ${u.name}`); return forStaff(u, a.role, true); },
     'admin.clinic': (p, a) => { const u = touch(p.id); u.clinic = { diagnosis: str(p.diagnosis, 2000), notes: str(p.notes, 8000), show: !!p.show, by: a.name, at: now() }; save(u); log(a.name, `حدّث ملف ${u.name}`); return forStaff(u, a.role, true); },
-    'admin.message': (p, a) => { const text = str(p.text, 1000); if (!text) throw err('اكتب الرسالة'); const to = p.id === 'all' ? db.all('users').filter(u => u.role === 'user') : [touch(p.id)]; to.forEach(u => { addMsg(u, text, a.name); save(u); }); log(a.name, p.id === 'all' ? `أرسل رسالة إلى ${to.length} مشاركًا` : `أرسل رسالة إلى ${to[0].name}`); return { count: to.length }; },
+    'admin.message': (p, a) => { const text = str(p.text, 1000); if (!text) throw err('اكتب الرسالة'); const to = p.id === 'all' ? db.all('users').filter(u => u.role === 'user') : [touch(p.id)]; to.forEach(u => { addMsg(u, text, a.name); save(u); }); const pushed = notify(to.map(u => u.id), { title: 'رسالة جديدة', body: `من ${a.name}`, url: '#inbox' }); log(a.name, p.id === 'all' ? `أرسل رسالة إلى ${to.length} مشاركًا` : `أرسل رسالة إلى ${to[0].name}`); return { count: to.length, pushed }; },
   };
   const admin = {
     'admin.finance': () => ({ payments: db.all('payments').sort((a, b) => b.at - a.at), codes: db.all('codes').sort((a, b) => b.at - a.at) }),
-    'admin.activate': (p, a) => { const u = touch(p.id); grant(u, num(p.days, 1, 730), num(p.amount || 0, 0, 1e9), str(p.method, 60) || 'يدوي', str(p.ref, 80)); addMsg(u, 'تم تفعيل اشتراكك. البرنامج مفتوح الآن، بالتوفيق.', settings().platformName); save(u); log(a.name, `فعّل اشتراك ${u.name}`); return forStaff(u, a.role, true); },
+    'admin.activate': (p, a) => { const u = touch(p.id); grant(u, num(p.days, 1, 730), num(p.amount || 0, 0, 1e9), str(p.method, 60) || 'يدوي', str(p.ref, 80)); addMsg(u, 'تم تفعيل اشتراكك. البرنامج مفتوح الآن، بالتوفيق.', settings().platformName); save(u); notify([u.id], { title: 'تم التفعيل', body: 'البرنامج مفتوح لك الآن.', url: '#program' }); log(a.name, `فعّل اشتراك ${u.name}`); return forStaff(u, a.role, true); },
     'admin.deactivate': (p, a) => { const u = touch(p.id); u.pay = { ...u.pay, status: 'none', until: null }; save(u); log(a.name, `أوقف اشتراك ${u.name}`); return forStaff(u, a.role, true); },
     'admin.codes': (p, a) => { const n = num(p.count, 1, 50), out = []; for (let i = 0; i < n; i++) { const code = env.code(); db.put('codes', code, { code, days: num(p.days, 1, 730), amount: num(p.amount || 0, 0, 1e9), at: now() }); out.push(code); } log(a.name, `أنشأ ${n} رموز تفعيل`); return { codes: out }; },
     'admin.codeDelete': (p, a) => { const c = db.get('codes', str(p.code, 20)); if (!c || c.usedBy) throw err('لا يمكن حذف رمز مستخدم'); db.del('codes', c.code); return { ok: true }; },
     'admin.resetPassword': async (p, a) => { const u = db.get('users', String(p.id)); if (!u || u.id === a.id) throw err('حساب غير صالح'); const pw = env.code().toLowerCase(); u.pass = await env.hash(pw); u.mustChange = true; save(u); endSessions(u.id); log(a.name, `أعاد تعيين كلمة مرور ${u.name}`); return { password: pw }; },
-    'admin.delete': (p, a) => { const u = db.get('users', String(p.id)); if (!u || u.id === a.id) throw err('لا يمكن حذف هذا الحساب'); endSessions(u.id); db.del('users', u.id); log(a.name, `حذف حساب ${u.name}`); return { ok: true }; },
+    'admin.delete': (p, a) => { const u = db.get('users', String(p.id)); if (!u || u.id === a.id) throw err('لا يمكن حذف هذا الحساب'); endSessions(u.id); dropSubs(u.id); db.del('users', u.id); log(a.name, `حذف حساب ${u.name}`); return { ok: true }; },
     'admin.settings': (p, a) => {
       const s = settings(), o = { ...s };
       for (const k of ['platformName', 'specialist', 'contact', 'emergency', 'currency', 'headFont', 'bodyFont']) if (k in p) o[k] = str(p[k], 120);
@@ -165,7 +210,7 @@ export function createCore(db, env) {
     'admin.staffAdd': async (p, a) => { const u = await newUser(p.name, p.username, p.password, p.role === 'admin' ? 'admin' : 'therapist'); u.mustChange = true; save(u); log(a.name, `أضاف ${u.name} إلى الفريق`); return { ok: true }; },
   };
   return {
-    newUser, settings,
+    newUser, settings, tick, flush,
     async call(action, payload = {}, token, ip = '') {
       if (Object.hasOwn(open, action)) return open[action](payload, null, ip);
       const key = token ? await env.digest(token) : '', s = key && db.get('sessions', key), u = s && s.exp > now() ? db.get('users', s.uid) : null;
