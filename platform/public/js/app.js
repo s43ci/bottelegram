@@ -26,16 +26,16 @@ const authBox = m => modal(html`<div class="auth">${scene('morning', 1)}<div>${m
 let seq = 0;
 function draw(top) {
   if (!S.user) { stopTimer(); app.innerHTML = landing(); kashida(app); return; }
-  const [n, a] = S.route, nav = staff() ? adminNav() : userNav, unread = (S.user.messages || []).filter(m => !m.read).length;
+  const [n, a] = S.route, nav = staff() ? adminNav() : userNav, unread = (S.user.messages || []).filter(m => !m.read).length, wait = S.user.role === 'admin' ? (S.adm.users || []).filter(u => u.pay.status === 'pending').length : 0;
   const act = n === 'person' ? 'people' : ['ex', 'session'].includes(n) ? 'program' : n === 'scale' ? 'scales' : n, y = scrollY;
   const body = n === 'prefs' ? userView('prefs') : staff() ? adminView(n) : userView(n, a);
   const focus = String(body).includes('<section class="focus');
-  const link = ([h, i, t]) => html`<a href="#${h}" ${act === h ? html`class="on" aria-current="page"` : ''}>${act === h ? solid(i) : icon(i)}<span class="k">${t}</span>${h === 'inbox' && unread ? html`<em>${unread}</em>` : ''}</a>`;
+  const link = ([h, i, t]) => html`<a href="#${h}" ${act === h ? html`class="on" aria-current="page"` : ''}>${act === h ? solid(i) : icon(i)}<span class="k">${t}</span>${h === 'inbox' && unread ? html`<em>${unread}</em>` : h === 'finance' && wait ? html`<em>${wait}</em>` : ''}</a>`;
   const tabs = staff() ? [...nav.slice(0, 4).map(([h, i, t]) => [h, i, { overview: 'الرئيسية', finance: 'الدفع' }[h] || t]), ['menu', 'more', 'المزيد']] : [userNav[0], userNav[3], ['now', 'pulse', 'الآن'], userNav[4], ['more', 'more', 'المزيد']];
-  const tab = ([h, i, t]) => { const on = act === h || (h === 'more' && !tabs.some(x => x[0] === act)), b = html`<i>${on || h === 'now' ? solid(i) : icon(i)}</i><span>${t}</span>`; return h === 'menu' ? html`<button data-act="menu">${b}</button>` : html`<a href="#${h}" class="${on ? 'on' : ''} ${h === 'now' ? 'mid' : ''}">${b}</a>`; };
+  const tab = ([h, i, t]) => { const on = act === h || (h === 'more' && !tabs.some(x => x[0] === act)), b = html`<i>${on || h === 'now' ? solid(i) : icon(i)}${h === 'finance' && wait ? html`<em>${wait}</em>` : ''}</i><span>${t}</span>`; return h === 'menu' ? html`<button data-act="menu">${b}</button>` : html`<a href="#${h}" class="${on ? 'on' : ''} ${h === 'now' ? 'mid' : ''}">${b}</a>`; };
   const hs = {}; app.querySelectorAll('[data-hs]').forEach(e => { hs[e.dataset.hs] = e.scrollLeft; });
   app.innerHTML = html`${DEMO && html`<div class="demobar"><span>نسخة تجريبية</span><button data-act="demo" data-v="${staff() ? 'sara' : 'admin'}">${icon('swap')}${staff() ? 'واجهة المشارك' : 'لوحة المدير'}</button></div>`}<div class="shell ${staff() ? 'adm' : ''} ${focus ? 'focusing' : ''}"><aside><a class="brand" href="#${staff() ? 'overview' : 'home'}">${logo()}<b>${S.info.settings.platformName}</b></a><nav>${nav.map(link)}</nav><div class="asidefoot">${!staff() && html`<a class="btn sosb" href="#sos">${solid('wind')} هدّئني</a>`}${link(['prefs', 'user', S.user.name])}</div></aside><div class="col"><header class="topbar"><a href="#${staff() ? 'overview' : 'home'}">${logo()}<b>${S.info.settings.platformName}</b></a>${staff() ? html`<a class="iconbtn" href="#prefs" aria-label="حسابي">${icon('user')}</a>` : html`<a class="iconbtn" href="#inbox" aria-label="الرسائل">${icon('bell')}${unread ? html`<em></em>` : ''}</a><a class="sosmini" href="#sos">${solid('wind')} هدّئني</a>`}</header><main id="main" tabindex="-1">${S.user.mustChange && n !== 'prefs' ? html`<a class="note warm" href="#prefs">${duo('key')}<p><b>غيّر كلمة المرور المؤقتة</b>لحماية حسابك.</p>${icon('next')}</a>` : ''}${body}</main></div></div><nav class="tabs">${tabs.map(tab)}</nav>`;
-  kashida(app); app.querySelectorAll('[data-hs]').forEach(e => { if (hs[e.dataset.hs]) e.scrollLeft = hs[e.dataset.hs]; });
+  app.classList.toggle('enter', top === true); kashida(app); app.querySelectorAll('[data-hs]').forEach(e => { if (hs[e.dataset.hs]) e.scrollLeft = hs[e.dataset.hs]; });
   if (top) { scrollTo(0, top === true ? 0 : top); $('#main').focus({ preventScroll: true }); } else scrollTo(0, y);
 }
 const render = top => draw(top);
@@ -61,12 +61,12 @@ const acts = {
   async logout() { await leavePush(); await api('auth.logout'); S.user = null; location.hash = ''; draw(true); },
   menu() { modal(html`<h2>المزيد</h2><div class="list">${[...adminNav().slice(4), ['prefs', 'user', 'حسابي']].map(([h, i, t]) => html`<a class="navrow" href="#${h}"><span class="chipi">${duo(i)}</span><span><b>${t}</b></span>${icon('next')}</a>`)}</div>`); },
   zoom(el) { S.zoom = el.dataset.v; store.set('zoom', S.zoom); look(); draw(); },
-  rstep(el) { const i = el.parentNode.querySelector('input'), unset = el.closest('.rate').dataset.z === '0'; setRate(i, unset ? +i.value : Math.max(0, Math.min(10, +i.value + +el.dataset.v)), true); },
+  rstep(el) { const i = el.closest('.rate').querySelector('input'), unset = el.closest('.rate').dataset.z === '0'; setRate(i, unset ? +i.value : Math.max(0, Math.min(10, +i.value + +el.dataset.v)), true); buzz(); $(`#${i.id}`)?.closest('.rate').querySelector(`[data-v="${el.dataset.v}"]`).focus({ preventScroll: true }); },
   ...userActs(render), ...adminActs(render, reload), ...notifyActs(render),
 };
 function setRate(i, v, done) {
   const id = i.dataset.rate; i.value = v; rateLive(i.closest('.rate'), v); if (id === 'jlevel') { S.jd.level = v; return; }
-  if (id === 'before' || id === 'after') S.now[id] = v; else { S.priv.drafts['e' + S.route[1]][id] = v; savePriv(); } if (done) { draw(); $('#r-' + id)?.focus({ preventScroll: true }); }
+  if (id === 'before' || id === 'after') S.now[id] = v; else { S.priv.drafts['e' + S.route[1]][id] = v; savePriv(); } if (done) { const pop = document.activeElement === i; draw(); if (pop) $('#r-' + id)?.focus({ preventScroll: true }); }
 }
 const forms = { ...userActs(render).forms, ...adminActs(render, reload).forms,
   async login(f) { await enter((await api('auth.login', f)).user); }, async register(f) { await enter((await api('auth.register', f)).user); toast('أهلًا بك'); },
@@ -85,7 +85,22 @@ let pq; document.addEventListener('input', ev => {
   if (d.rate) setRate(t, +t.value); else if (d.tf) { const { tool, st } = currentTool(); st[d.tf] = t.value; if (tool.letter) refreshLetter(tool, st); savePriv(); } else if (d.draft) { S.priv.drafts['e' + S.route[1]][d.draft] = t.value; savePriv(); } else if (d.now) S.now[d.now] = t.value;
   else if (t.id === 'pq') { S.adm.f.q = t.value; clearTimeout(pq); pq = setTimeout(() => { draw(); const i = $('#pq'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 200); }
 });
-document.addEventListener('click', ev => { const t = ev.target; if (t.dataset?.rate) setRate(t, +t.value, true); });
+// السحب بالإصبع: الوجه يتبع مكان اللمس، والتمرير العمودي يبقى للصفحة
+let drag = null; const buzz = (ms = 8) => { try { navigator.vibrate?.(ms); } catch { /* لا شيء */ } };
+const slide = x => { const r = drag.box.getBoundingClientRect(), v = Math.max(0, Math.min(10, Math.round((r.right - 28 - x) / (r.width - 56) * 10))); if (v !== drag.v) { drag.v = v; setRate(drag.i, v); buzz(6); } };
+document.addEventListener('pointerdown', ev => { document.documentElement.classList.remove('kb'); const box = ev.target.closest?.('.rs'); if (!box || ev.button) return; ev.preventDefault(); drag = { box, i: box.querySelector('input'), id: ev.pointerId, x: ev.clientX, on: false }; box.closest('.rate').classList.add('drag'); });
+document.addEventListener('pointermove', ev => { if (drag?.id !== ev.pointerId) return; if (!drag.on && Math.abs(ev.clientX - drag.x) < 4) return; if (!drag.on) { drag.on = true; try { drag.box.setPointerCapture(ev.pointerId); } catch { /* لا شيء */ } } slide(ev.clientX); });
+const drop = ev => { if (drag?.id !== ev.pointerId) return; const d = drag; if (ev.type === 'pointerup') slide(ev.clientX); drag = null; d.box.closest('.rate')?.classList.remove('drag'); if (d.v !== undefined) setRate(d.i, d.v, true); };
+document.addEventListener('pointerup', drop); document.addEventListener('pointercancel', drop);
+document.addEventListener('keydown', ev => { if (ev.key === 'Tab' || ev.key.startsWith('Arrow')) document.documentElement.classList.add('kb'); });
+document.addEventListener('click', ev => { if (ev.target.closest?.('.btn,.iconbtn,.chip,.answer,.mood,.petal,.opt,.navrow,.tile,.checkrow,.toggle,.tabs a,.tabs button')) buzz(); });
+// متابعة طلب التفعيل وحدها: المشارك ينفتح له البرنامج، والمدير يصله الطلب بلا تحديث للصفحة
+async function watch() {
+  const u = S.user; if (document.hidden || !u) return;
+  if (u.role === 'user' && u.pay.status === 'pending') { const me = await api('me.get'); if (S.user !== u || me.pay.status === 'pending') return; S.user = me; if (['activate', 'home', 'program'].includes(S.route[0]) && !$('#dlg').open) draw(); toast(me.active ? 'تم التفعيل. البرنامج مفتوح لك الآن' : 'وصل رد الإدارة على طلبك'); }
+  else if (u.role === 'admin' && S.adm.users) { const old = new Set(S.adm.users.filter(x => x.pay.status === 'pending').map(x => x.id)), { users } = await api('admin.list'); if (S.user !== u) return; const fresh = users.filter(x => x.pay.status === 'pending' && !old.has(x.id)); if (!fresh.length) return; S.adm.users = users; if (['overview', 'finance'].includes(S.route[0]) && !$('#dlg').open && !document.activeElement?.matches('input,textarea,select')) draw(); toast(`طلب تفعيل جديد: ${fresh[0].name}`); }
+}
+setInterval(() => watch().catch(() => {}), 15000); document.addEventListener('visibilitychange', () => watch().catch(() => {}));
 document.addEventListener('change', async ev => {
   const t = ev.target; try {
     if (t.dataset.rate) { setRate(t, +t.value, true); return; }

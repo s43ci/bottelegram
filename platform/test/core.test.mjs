@@ -58,3 +58,12 @@ test('الكشيدة لا تغيّر الكلمة ولا تأتي بعد حرف 
   for (const [p, k] of PLAIN) { assert.equal(k.replace(/ـ/g, ''), p); assert.equal(k.split('ـ').length, 2, k); assert.doesNotMatch(k, /[اأإآدذرزوؤةىء\u064b-\u0652]ـ|لـا|لـ[أإآ]|ـ$/, k); }
   assert.equal(stretch('القلق'), 'القلـق'); assert.equal(stretch('سارة'), 'سارة');
 });
+test('طلب التفعيل: إرسال وإلغاء ورفض وقبول بضغطة', async () => {
+  const { core, A, T, U, id } = await make(), st = async () => (await core.call('me.get', {}, U)).pay, paid = async () => (await core.call('admin.finance', {}, A)).payments.length;
+  await no(core.call('admin.approve', { id }, A), /عولج/); await core.call('me.payRequest', {}, U); assert.equal((await st()).status, 'pending');
+  await no(core.call('admin.approve', { id }, T), /صلاحية/); await no(core.call('admin.approve', { id }, U), /./); await no(core.call('admin.reject', { id }, T), /صلاحية/);
+  await core.call('me.payCancel', {}, U); await no(core.call('admin.approve', { id }, A), /عولج/); await no(core.call('me.payCancel', {}, U), /لا يوجد/);
+  await core.call('me.payRequest', { ref: '55' }, U); await core.call('admin.reject', { id, reason: 'لم يصل' }, A); assert.equal((await st()).rejected.reason, 'لم يصل'); assert.equal((await st()).status, 'none'); assert.equal(await paid(), 0);
+  await core.call('me.payRequest', {}, U); assert.equal((await st()).rejected, null); await core.call('admin.approve', { id }, A); const me = await core.call('me.get', {}, U); assert.equal(me.active, true);
+  await no(core.call('admin.approve', { id }, A), /عولج/); assert.equal(await paid(), 1); await no(core.call('me.payRequest', {}, U), /مفعّل/);
+});

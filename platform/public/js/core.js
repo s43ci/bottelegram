@@ -110,7 +110,7 @@ export function createCore(db, env) {
   const addMsg = (u, text, from) => { u.messages = [...(u.messages || []), { id: env.id(), text, from, at: now(), read: false }].slice(-60); };
   const grant = (u, days, amount, method, ref) => {
     const base = u.pay?.status === 'active' && u.pay.until > now() ? u.pay.until : now();
-    u.pay = { ...u.pay, status: 'active', activatedAt: now(), until: base + days * DAY, amount, method, ref };
+    u.pay = { ...u.pay, status: 'active', activatedAt: now(), until: base + days * DAY, amount, method, ref, rejected: null };
     if (amount > 0) { const id = env.id(); db.put('payments', id, { id, uid: u.id, name: u.name, amount, method, ref, at: now(), sample: !!u.sample }); }
   };
 
@@ -163,7 +163,8 @@ export function createCore(db, env) {
     'me.daily': (p, u) => { const d = num(p.day, 1, 56); if (p.on) u.progress.daily[d] = now(); else delete u.progress.daily[d]; save(u); return self(u); },
     'me.share': (p, u) => { u.share = !!p.on; u.caseData = p.on ? cleanCase(p.caseData) : null; save(u); log(u.name, p.on ? 'وافق على مشاركة الملخص' : 'أوقف المشاركة'); return self(u); },
     'me.case': (p, u) => { if (!u.share) throw err('المشاركة غير مفعّلة'); u.caseData = cleanCase(p.caseData); save(u); return self(u); },
-    'me.payRequest': (p, u) => { if (active(u)) throw err('اشتراكك مفعّل'); u.pay = { ...u.pay, status: 'pending', method: str(p.method, 60), ref: str(p.ref, 80), requestedAt: now() }; save(u); log(u.name, 'أرسل طلب تفعيل'); notify(team(['admin']), { title: 'طلب تفعيل جديد', body: 'راجعه من صفحة الدفع.', url: '#finance' }); return self(u); },
+    'me.payRequest': (p, u) => { if (active(u)) throw err('اشتراكك مفعّل'); const again = u.pay?.status === 'pending'; u.pay = { ...u.pay, status: 'pending', method: str(p.method, 60), ref: str(p.ref, 80), requestedAt: again ? u.pay.requestedAt : now(), rejected: null }; save(u); if (!again) { log(u.name, 'أرسل طلب تفعيل'); notify(team(['admin']), { title: 'طلب تفعيل جديد', body: 'اقبله بضغطة من صفحة الدفع.', url: '#finance' }); } return self(u); },
+    'me.payCancel': (p, u) => { if (u.pay?.status !== 'pending') throw err('لا يوجد طلب معلّق'); u.pay = { ...u.pay, status: 'none' }; save(u); log(u.name, 'ألغى طلب التفعيل'); return self(u); },
     'me.redeem': (p, u) => {
       const code = str(p.code, 20).toUpperCase(), c = code && db.get('codes', code);
       const k = 'code|' + u.id, f = fails.get(k); if (f && f.n >= 10 && now() - f.at < 36e5) throw err('محاولات كثيرة. حاول بعد ساعة', 429);
@@ -186,6 +187,8 @@ export function createCore(db, env) {
   };
   const admin = {
     'admin.finance': () => ({ payments: db.all('payments').sort((a, b) => b.at - a.at), codes: db.all('codes').sort((a, b) => b.at - a.at) }),
+    'admin.approve': (p, a) => { const u = touch(p.id), s = settings(); if (u.pay?.status !== 'pending') throw err('هذا الطلب عولج أو أُلغي'); grant(u, s.accessDays, s.price, u.pay.method || 'طلب من المنصة', u.pay.ref || ''); addMsg(u, 'قُبل طلبك. البرنامج مفتوح الآن، بالتوفيق.', s.platformName); save(u); notify([u.id], { title: 'تم التفعيل', body: 'البرنامج مفتوح لك الآن.', url: '#program' }); log(a.name, `قبل طلب ${u.name}`); return forStaff(u, a.role, true); },
+    'admin.reject': (p, a) => { const u = touch(p.id), reason = str(p.reason, 200); if (u.pay?.status !== 'pending') throw err('هذا الطلب عولج أو أُلغي'); u.pay = { ...u.pay, status: 'none', rejected: { at: now(), reason } }; addMsg(u, `لم يُقبل طلب التفعيل.${reason ? ` السبب: ${reason}` : ' تواصل معنا للتفاصيل.'}`, settings().platformName); save(u); notify([u.id], { title: 'رد على طلبك', body: 'افتح المنصة لقراءة رد الإدارة.', url: '#activate' }); log(a.name, `رفض طلب ${u.name}`); return forStaff(u, a.role, true); },
     'admin.activate': (p, a) => { const u = touch(p.id); grant(u, num(p.days, 1, 730), num(p.amount || 0, 0, 1e9), str(p.method, 60) || 'يدوي', str(p.ref, 80)); addMsg(u, 'تم تفعيل اشتراكك. البرنامج مفتوح الآن، بالتوفيق.', settings().platformName); save(u); notify([u.id], { title: 'تم التفعيل', body: 'البرنامج مفتوح لك الآن.', url: '#program' }); log(a.name, `فعّل اشتراك ${u.name}`); return forStaff(u, a.role, true); },
     'admin.deactivate': (p, a) => { const u = touch(p.id); u.pay = { ...u.pay, status: 'none', until: null }; save(u); log(a.name, `أوقف اشتراك ${u.name}`); return forStaff(u, a.role, true); },
     'admin.codes': (p, a) => { const n = num(p.count, 1, 50), out = []; for (let i = 0; i < n; i++) { const code = env.code(); db.put('codes', code, { code, days: num(p.days, 1, 730), amount: num(p.amount || 0, 0, 1e9), at: now() }); out.push(code); } log(a.name, `أنشأ ${n} رموز تفعيل`); return { codes: out }; },
