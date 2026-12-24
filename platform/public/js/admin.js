@@ -5,6 +5,7 @@ import { report, VERDICT, prePost } from './core.js';
 import { ppRow, userXlsx } from './user.js';
 import { saveFile } from './api.js';
 import { xlsx } from './xlsx.js';
+import { notifyBar } from './notify.js';
 import { caps, split } from './charts.js';
 
 const DAY = 864e5, PAY = { active: 'مفعّل', pending: 'بانتظار التفعيل', expired: 'منتهٍ', none: 'غير مفعّل' }, isAdmin = () => S.user.role === 'admin';
@@ -28,7 +29,7 @@ const views = {
     const avg = SCALES.map(s => { const r = sh.map(u => prePost(u.progress, s.id)).filter(x => x?.post); const m = k => Math.round(r.reduce((a, x) => a + x[k].pct, 0) / r.length); return r.length ? { s: sc(s.id), n: r.length, pre: m('pre'), post: m('post') } : null; }).filter(Boolean);
     const wk = Array.from({ length: 8 }, (_, i) => sh.filter(u => u.progress.startedAt && u.done < 24 && Math.min(8, Math.floor(u.done / 3) + 1) === i + 1).length), dr = sh.filter(u => u.done), md = dr.length ? dr.reduce((a, u) => a + u.avgDrop, 0) / dr.length : 0;
     const K = [['users', us.length, 'مشاركون', `${act} نشطون هذا الأسبوع`, 'people', 'sky'], ['card', pend, 'بانتظار التفعيل', 'راجع الطلبات', isAdmin() ? 'finance' : 'people', 'butter'], ['down2', n1(md), 'متوسط هبوط الشدة', 'المعيار نقطتان فأكثر', 'people', 'mint'], isAdmin() ? ['report', Number(mon).toLocaleString('en-US'), `إيراد الشهر (${S.info.settings.currency})`, plural(S.adm.fin.payments.length, 'دفعة واحدة إجمالًا', 'دفعتان إجمالًا', 'دفعات إجمالًا', 'دفعة إجمالًا'), 'finance', 'lilac'] : ['shield', sh.length, 'وافقوا على المشاركة', `من ${us.length}`, 'people', 'lilac']];
-    return html`<header class="hello"><div><h1 data-raw>أهـلًا ${S.user.name}</h1><p>${fmtDate(Date.now())}</p></div></header>${isAdmin() && pend > 0 && html`<section class="panel reqs"><div class="row between"><h2>طلبات تفعيل جديدة</h2><span class="count">${pend}</span></div>${requests(us)}</section>`}
+    return html`<header class="hello"><div><h1 data-raw>أهـلًا ${S.user.name}</h1><p>${fmtDate(Date.now())}</p></div></header>${notifyBar()}${isAdmin() && pend > 0 && html`<section class="panel reqs"><div class="row between"><h2>طلبات تفعيل جديدة</h2><span class="count">${pend}</span></div>${requests(us)}</section>`}
 <div class="kpis">${K.map(([i, v, t, h, to, c]) => html`<a class="kpi" href="#${to}"><i class="chipi ${c}">${duo(i)}</i><b class="num">${v}</b><span>${t}</span><small>${h}</small></a>`)}</div>
 <div class="bento"><section class="panel att"><div class="row between"><h2>يحتاج انتباهك</h2>${al.length > 0 && html`<span class="count">${al.length}</span>`}</div>${al.length ? html`<ul class="alerts">${al.slice(0, 6).map(a => html`<li class="${a.c}"><a class="navrow" href="#person-${a.u.id}"><span class="chipi">${duo(a.i)}</span><span><b>${a.u.name}</b><small>${a.t}</small></span>${icon('next')}</a></li>`)}</ul>` : html`<p class="muted">كل شيء تحت السيطرة.</p>`}</section>
 <section class="panel"><h2>حالات المشاركين</h2>${sh.length ? html`${split(vc.map(([k, v]) => ({ k, v, name: VERDICT[k] })))}` : html`<p class="muted">لا بيانات مشتركة بعد.</p>`}<p class="muted">من ${sh.length} وافقوا على المشاركة.</p></section>

@@ -4,7 +4,7 @@ import { S, api, loadPriv, savePriv, applyFonts } from './state.js';
 import { DEMO, store, resetDemo } from './api.js';
 import { userNav, userView, userActs, currentTool } from './user.js';
 import { adminNav, adminView, adminActs, adminHas, loadAdmin } from './admin.js';
-import { syncPush, leavePush, nudge, notifyActs, remindAt } from './notify.js';
+import { syncPush, leavePush, nudge, notifyActs, remindAt, watchPush } from './notify.js';
 import { toolAct, stopTimer, refreshLetter } from './tools.js';
 
 const app = $('#app'), staff = () => S.user && S.user.role !== 'user', parse = () => { const h = location.hash.slice(1), i = h.indexOf('-'); return i < 0 ? [h, ''] : [h.slice(0, i), h.slice(i + 1)]; };
@@ -52,7 +52,7 @@ async function route() {
 const reload = async () => { await loadAdmin(...S.route); closeModal(); draw(); };
 function fail(e) { if (e?.code === 401 && S.user) { S.user = null; location.hash = ''; draw(true); authBox('login'); } if (!e?.code && !(e instanceof Error)) e = new Error('أُلغيت العملية'); console.warn(e); toast(e.message || 'حدث خطأ غير متوقع', 1); }
 async function enter(u) { S.user = u; if (!staff()) loadPriv(); S.adm = {}; S.now = null; closeModal(); if (location.hash) history.replaceState(null, '', location.pathname + location.search); await route(); greet(); }
-async function greet() { await syncPush(); if (S.route[0] === 'prefs') draw(); setTimeout(nudge, 1200); }
+async function greet() { await syncPush(); if (['prefs', 'home', 'overview'].includes(S.route[0])) draw(); setTimeout(nudge, 1200); }
 async function toolRedraw() { savePriv(); draw(); }
 
 const acts = {
@@ -111,7 +111,8 @@ document.addEventListener('change', async ev => {
 });
 const tip = $('#tip'), show = e => { const t = e.target.closest?.('[data-tip]'); if (!t) { tip.className = ''; return; } tip.textContent = t.dataset.tip; tip.className = 'on'; const r = t.getBoundingClientRect(), w = tip.offsetWidth; tip.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + 'px'; tip.style.top = (r.top > 50 ? r.top - tip.offsetHeight - 8 : r.bottom + 8) + 'px'; };
 document.addEventListener('pointerover', show); document.addEventListener('focusin', show); addEventListener('scroll', () => tip.className = '', { passive: true });
-$('#dlg').addEventListener('click', e => { if (e.target.id === 'dlg') closeModal(); }); $('#dlg').addEventListener('close', () => { S.jd = null; });
+$('#dlg').addEventListener('click', e => { if (e.target.id === 'dlg' && !e.target.querySelector('.ask1')) closeModal(); }); $('#dlg').addEventListener('close', () => { S.jd = null; });
+watchPush(render);
 addEventListener('hashchange', () => route().catch(fail));
 (async () => {
   try { S.info = await api('public.info'); applyFonts(S.info.settings.headFont, S.info.settings.bodyFont); if (!DEMO) document.title = S.info.settings.platformName; try { S.user = await api('me.get'); } catch (e) { if (e.code !== 401) throw e; } if (S.user && !staff()) loadPriv(); await route(); if (S.user) greet(); }

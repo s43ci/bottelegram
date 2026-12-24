@@ -1,0 +1,12 @@
+// نشر المنصة على Cloudflare Workers (الخطة المجانية تكفي). الشرح في platform/README.md
+{
+  "name": "mashaeri",
+  "main": "platform/worker.mjs",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": { "directory": "platform/public", "binding": "ASSETS", "run_worker_first": ["/", "/index.html", "/manifest.webmanifest", "/api", "/healthz"] },
+  "durable_objects": { "bindings": [{ "name": "PLATFORM", "class_name": "Platform" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Platform"] }],
+  "keep_vars": true,
+  "observability": { "enabled": true }
+}

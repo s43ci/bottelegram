@@ -1,0 +1,8 @@
+// المشترك بين خادم Node ونسخة Cloudflare
+export const HEAD = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'DENY',
+  'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: blob: https://fonts.gstatic.com; img-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'" };
+export const indexHtml = s => s.replace('<meta name="mode" content="demo">', '<meta name="mode" content="server">\n<link rel="manifest" href="/manifest.webmanifest">\n<link rel="icon" href="/img/icon-192.png">\n<link rel="apple-touch-icon" href="/img/icon-180.png">\n<meta name="apple-mobile-web-app-title" content="مشاعري">');
+export const manifest = (s, name) => JSON.stringify({ ...JSON.parse(s), name });
+export const sid = cookie => /(?:^|;\s*)sid=([\w-]+)/.exec(cookie || '')?.[1];
+export const setSid = (v, age, secure) => ({ 'Set-Cookie': `sid=${v}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${age}${secure ? '; Secure' : ''}` });
+export const SCHEMA = 'CREATE TABLE IF NOT EXISTS docs(coll TEXT, id TEXT, json TEXT NOT NULL, PRIMARY KEY(coll,id)) WITHOUT ROWID;';

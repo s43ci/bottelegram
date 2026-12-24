@@ -32,7 +32,18 @@ test('عند العطل يعيد المحاولة، والجهاز الملغى 
   const { core, db, A, U, id, got, plan, sub, tick } = await make(); await core.call('me.pushOn', { sub }, U); plan.push(503, 429);
   await core.call('admin.message', { id, text: 'س' }, A); await core.flush(); assert.equal(got.length, 1); assert.equal(db.all('outbox').length, 1);
   tick(16e3); await core.tick(); assert.equal(got.length, 2); tick(61e3); await core.tick(); assert.deepEqual(got.map(x => x.code), [503, 429, 201]); assert.equal(db.all('outbox').length, 0);
-  plan.push(410); await core.call('admin.message', { id, text: 'س' }, A); await core.flush(); assert.equal(db.all('subs').length, 0);
+  tick(36e5); plan.push(410); await core.call('admin.message', { id, text: 'س' }, A); await core.flush(); assert.equal(db.all('subs').length, 0);
+  assert.equal((await core.call('me.pushOn', { sub }, U)).renew, true); assert.equal(db.all('subs').length, 0); await core.call('me.pushOn', { sub }, U); assert.equal(db.all('subs').length, 1);
+});
+test('رد «غير موجود» بعد التفعيل مباشرة لا يحذف الجهاز', async () => {
+  const { core, db, U, got, plan, sub, tick } = await make(); await core.call('me.pushOn', { sub }, U); plan.push(410, 410);
+  await core.call('me.pushTest', {}, U); assert.equal(db.all('subs').length, 1); tick(16e3); await core.tick(); assert.equal(db.all('subs').length, 1); tick(61e3); await core.tick(); assert.deepEqual(got.map(x => x.code), [410, 410, 201]); assert.equal(db.all('outbox').length, 0);
+  plan.push(410, 410, 410, 410, 410); tick(5e3); await core.call('me.pushTest', {}, U); for (let i = 0; i < 6; i++) { tick(91e4); await core.tick(); } assert.equal(db.all('subs').length, 0);
+});
+test('عنوان jmt من Google يُحوّل إلى الخدمة الرسمية', async () => {
+  const { env, sub } = await make(), of = globalThis.fetch; let to; globalThis.fetch = async (u, o) => { to = [String(u), o.headers.Authorization]; return new Response(null, { status: 201 }); };
+  try { const s = { ...sub.keys, endpoint: 'https://jmt17.google.com/fcm/send/abc' }; assert.ok(env.push.valid(s)); assert.equal(await env.push.send(s, { title: 'س' }), 201); } finally { globalThis.fetch = of; }
+  assert.equal(to[0], 'https://fcm.googleapis.com/fcm/send/abc'); assert.equal(JSON.parse(un(to[1].split('.')[1])).aud, 'https://fcm.googleapis.com');
 });
 test('التذكير اليومي مرة واحدة بتوقيت المستخدم', async () => {
   const { core, A, U, id, got, read, sub, tick } = await make(); await core.call('me.pushOn', { sub, tz: 'Asia/Baghdad' }, U); // الآن 13:00 في بغداد

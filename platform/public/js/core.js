@@ -53,13 +53,15 @@ export function createCore(db, env) {
   // —— الإشعارات: كل إشعار يدخل طابورًا محفوظًا، ويُعاد إرساله حتى يصل أو يمر يوم ——
   const subsOf = uid => db.all('subs').filter(s => s.uid === uid), dropSubs = uid => subsOf(uid).forEach(s => db.del('subs', s.id));
   const WAIT = [15e3, 6e4, 3e5, 9e5, 18e5, 36e5]; let flushing = null;
+  // خدمة Google قد ترد «غير موجود» بعد التفعيل مباشرة، فلا نحذف الجهاز الجديد إلا بعد تكرار المحاولة
+  const gone = (s, n) => { if (n < 4 && now() - (s.born || 0) < 36e5) return false; db.del('subs', s.id); db.put('dead', s.id, { id: s.id, at: now() }); return true; };
   const flush = () => flushing ||= (async () => {
     for (;;) {
       const due = db.all('outbox').filter(m => m.next <= now()).slice(0, 25); if (!due.length) return;
       await Promise.all(due.map(async m => {
         const s = db.get('subs', m.sub); if (!s || s.uid !== m.uid || now() - m.at > DAY) return db.del('outbox', m.id);
-        const code = await env.push.send(s, m.msg).catch(() => 0);
-        if (code === 404 || code === 410) { db.del('subs', s.id); return db.del('outbox', m.id); }
+        const code = await env.push.send(s, m.msg).catch(e => { console.error('تعذر إرسال إشعار:', e.message); return 0; });
+        if ((code === 404 || code === 410) && gone(s, m.n)) return db.del('outbox', m.id);
         if ((code >= 200 && code < 300) || [400, 401, 403, 413].includes(code)) { if (code >= 300) console.error('رُفض إشعار:', code); return db.del('outbox', m.id); }
         db.put('outbox', m.id, { ...m, n: m.n + 1, next: now() + WAIT[Math.min(m.n, WAIT.length - 1)] });
       }));
@@ -129,13 +131,13 @@ export function createCore(db, env) {
     'me.pushOn': async (p, u) => {
       if (!env.push) throw err('الإشعارات غير متاحة في هذه النسخة');
       const s = { uid: u.id, endpoint: String(p.sub?.endpoint || ''), p256dh: String(p.sub?.keys?.p256dh || ''), auth: String(p.sub?.keys?.auth || ''), at: now() }; if (!env.push.valid(s)) throw err('هذا المتصفح لا يدعم الإشعارات. جرّب Chrome أو Edge');
-      s.id = await env.digest(s.endpoint); db.put('subs', s.id, s); if (p.old) { const o = await env.digest(String(p.old)); if (o !== s.id && db.get('subs', o)?.uid === u.id) db.del('subs', o); }
+      s.id = await env.digest(s.endpoint); if (db.get('dead', s.id)) { db.del('dead', s.id); return { ...self(u), renew: true }; } s.born = db.get('subs', s.id)?.born || now(); db.put('subs', s.id, s); if (p.old) { const o = await env.digest(String(p.old)); if (o !== s.id && db.get('subs', o)?.uid === u.id) db.del('subs', o); }
       subsOf(u.id).sort((a, b) => b.at - a.at).slice(8).forEach(x => db.del('subs', x.id)); const f = db.get('users', u.id); if (!f.remind && f.role === 'user') { f.remind = { on: true, at: '19:00', tz: zone(p.tz) }; save(f); } return self(f);
     },
     'me.pushOff': async (p, u) => { const id = await env.digest(String(p.endpoint || '')); if (db.get('subs', id)?.uid === u.id) db.del('subs', id); return self(u); },
     'me.pushTest': async (_p, u) => {
       const l = env.push ? subsOf(u.id) : []; if (!l.length) throw err('فعّل الإشعارات أولًا'); const k = 'test|' + u.id, f = fails.get(k); if (f && now() - f.at < 4000) throw err('انتظر لحظة ثم جرّب'); fails.set(k, { n: 0, at: now() });
-      const r = await Promise.all(l.map(async s => { const c = await env.push.send(s, { title: 'الإشعارات تعمل', body: 'ستصلك التذكيرات والرسائل هنا.', url: '#prefs', tag: 'test' }).catch(() => 0); if (c === 404 || c === 410) db.del('subs', s.id); return c >= 200 && c < 300; }));
+      const msg = { title: 'الإشعارات تعمل', body: 'ستصلك التذكيرات والرسائل هنا.', url: '#prefs', tag: 'test' }, r = await Promise.all(l.map(async s => { const c = await env.push.send(s, msg).catch(() => 0); if ((c === 404 || c === 410) && !gone(s, 0)) { const id = env.id(); db.put('outbox', id, { id, uid: u.id, sub: s.id, msg, n: 1, at: now(), next: now() + WAIT[0] }); return true; } return c >= 200 && c < 300; }));
       if (!r.some(Boolean)) throw err('تعذر إرسال الإشعار الآن. أوقف الإشعارات ثم فعّلها من جديد', 502); return self(u);
     },
     'me.remind': (p, u) => { if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(p.at)) throw err('اختر وقتًا صحيحًا'); const tz = zone(p.tz), t = local(now(), tz), [h, m] = p.at.split(':'); u.remind = { on: !!p.on, at: p.at, tz, last: t.min > +h * 60 + +m ? t.day : null }; save(u); return self(u); },
@@ -213,7 +215,7 @@ export function createCore(db, env) {
     'admin.staffAdd': async (p, a) => { const u = await newUser(p.name, p.username, p.password, p.role === 'admin' ? 'admin' : 'therapist'); u.mustChange = true; save(u); log(a.name, `أضاف ${u.name} إلى الفريق`); return { ok: true }; },
   };
   return {
-    newUser, settings, tick, flush,
+    newUser, settings, tick, flush, nextPush: () => Math.min(...db.all('outbox').map(m => m.next)),
     async call(action, payload = {}, token, ip = '') {
       if (Object.hasOwn(open, action)) return open[action](payload, null, ip);
       const key = token ? await env.digest(token) : '', s = key && db.get('sessions', key), u = s && s.exp > now() ? db.get('users', s.uid) : null;
