@@ -10,7 +10,7 @@ npm test
 ```
 
 - اسم دخول المدير عند أول تشغيل: `admin`.
-- المتغيرات: `PORT` و`DB_FILE` (ملف قاعدة البيانات، انسخه احتياطيًا بانتظام) و`ADMIN_PASSWORD`.
+- المتغيرات: `PORT` و`DB_FILE` (ملف قاعدة البيانات، انسخه احتياطيًا بانتظام) و`ADMIN_PASSWORD`. خلف وسيط عكسي أضف `TRUST_PROXY=1` حتى تُحسب محاولات الدخول لكل زائر.
 - ضع المنصة خلف HTTPS قبل استقبال أي مشارك حقيقي.
 - الأيقونات من Solar (480 Design، رخصة CC BY 4.0)، والرسوم والوجوه في `public/js/art.js`، والخط الافتراضي «المراعي» من Google Fonts. الكشيدة في العناوين يحددها `public/js/kashida.js`.
 - من الإعدادات: ضع رقم الطوارئ في بلدك، وطريقة الدفع، والسعر، والخط.
@@ -20,7 +20,7 @@ npm test
 الملف `wrangler.jsonc` في جذر المستودع جاهز. المنصة كلها تعمل على Workers، وبياناتها في Durable Object واحد (SQLite).
 1. من لوحة Cloudflare: Workers & Pages ثم Create application ثم GitHub، واختر المستودع.
 2. الاسم `mashaeri` كما هو، والفرع الذي فيه المنصة، واترك Build command فارغًا وDeploy command على `npx wrangler deploy`، ثم Save and Deploy.
-3. من Settings ثم Variables and Secrets أضف `ADMIN_PASSWORD` بنوع Secret (8 أحرف على الأقل)، ثم Deploy. حساب المدير: `admin`.
+3. من Settings ثم Variables and Secrets أضف `ADMIN_PASSWORD` بنوع Secret (10 أحرف على الأقل)، ثم Deploy. حساب المدير: `admin`.
 
 تعمل كلمة المرور هذه عند إنشاء الحساب أول مرة فقط، وبعدها تُغيّر من داخل المنصة. كل دفع جديد للفرع ينشر التحديث وحده وتبقى البيانات. لا تحذف الـWorker ولا تغيّر اسم `Platform`، فالبيانات مرتبطة به.
 للتجربة محليًا: `npx wrangler dev --var ADMIN_PASSWORD:كلمة-طويلة`.

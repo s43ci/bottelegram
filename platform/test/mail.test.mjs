@@ -19,11 +19,11 @@ async function make() {
   const { got, port } = await smtp(), d = {}, c = n => d[n] ||= {}, cp = v => v == null ? null : structuredClone(v); let n = 0, t = Date.UTC(2026, 0, 1);
   const db = { get: (a, i) => cp(c(a)[i]), put: (a, i, v) => { c(a)[i] = cp(v); }, del: (a, i) => { delete c(a)[i]; }, all: a => Object.values(c(a)).map(cp), allEntries: a => Object.entries(c(a)).map(([k, v]) => [k, cp(v)]) };
   const core = createCore(db, { now: () => t, id: () => 'i' + ++n, token: () => 't' + ++n, digest: async x => 'd' + x, code: () => 'C' + ++n, pin: () => String(111111 + n++), hash: async p => 'h' + p, verify: async (p, h) => h === 'h' + p, mailCheck: async x => x === 'temp.io' ? 'temp' : 'ok', mail: makeMailer(dial, '127.0.0.1', port) });
-  await core.newUser('المدير', 'admin', 'password1', 'admin'); const A = (await core.call('auth.login', { username: 'admin', password: 'password1' })).token;
+  await core.newUser('المدير', 'admin', 'Sham-river7', 'admin'); const A = (await core.call('auth.login', { username: 'admin', password: 'Sham-river7' })).token;
   const text = () => Buffer.from(got.at(-1).body.split('base64\r\n\r\n')[1].split('\r\n--')[0], 'base64').toString(), code = () => /رمزك: (\d{6})/.exec(text())?.[1];
   return { core, db, A, got, text, code, tick: x => { t += x; } };
 }
-const reg = (core, email, name = 'سارة') => core.call('auth.register', { name, email, password: 'password1' }, null, '1');
+const reg = (core, email, name = 'سارة') => core.call('auth.register', { name, email, password: 'Sham-river7' }, null, '1');
 test('ربط Gmail: كلمة مرور خاطئة تُرفض ولا تُحفظ، ولا تخرج كلمة المرور أبدًا', async () => {
   const { core, db, A } = await make(); await assert.rejects(core.call('admin.mail', { user: 'a@gmail.com', pass: 'b'.repeat(16) }, A), /رفض Gmail/); assert.equal(db.get('kv', 'mail'), null);
   const r = await core.call('admin.mail', { user: 'a@gmail.com', pass: 'aaaa aaaa aaaa aaaa' }, A); assert.equal(r.mail.user, 'a@gmail.com'); assert.ok(!JSON.stringify([r, await core.call('admin.staff', {}, A), await core.call('public.info')]).includes('aaaaaaaa'));
@@ -31,14 +31,20 @@ test('ربط Gmail: كلمة مرور خاطئة تُرفض ولا تُحفظ، 
 test('لا حساب قبل الرمز الصحيح', async () => {
   const { core, db, A, got, code, text, tick } = await make(); await core.call('admin.mail', { user: 'a@gmail.com', pass: 'a'.repeat(16) }, A);
   await assert.rejects(reg(core, 'x@temp.io'), /مؤقت/); await assert.rejects(reg(core, 'x@gmial.com'), /هل تقصد x@gmail.com/); for (const e of ['x', 'x@y', 'a b@gmail.com', 'x@gmail.com\r\nRCPT TO:<z@z.com>', '<x@gmail.com>', 'a..b@gmail.com']) await assert.rejects(reg(core, e), /بريدًا صحيحًا/); await assert.rejects(reg(core, 'nobody@gmail.com'), /لا يستقبل/);
-  const r = await reg(core, ' Sara@Gmail.com '); assert.deepEqual(r, { verify: 'sara@gmail.com' }); assert.match(got.at(-1).to, /<sara@gmail.com>/); assert.equal(db.all('users').length, 1);
-  await assert.rejects(core.call('auth.verify', { email: 'sara@gmail.com', code: '000000' }), /غير صحيح/); await assert.rejects(reg(core, 'sara@gmail.com'), /انتظر/);
-  const v = await core.call('auth.verify', { email: 'sara@gmail.com', code: code() }); assert.ok(v.token); assert.equal(v.user.username, 'sara@gmail.com'); assert.equal(db.all('signups').filter(s => s.email === 'sara@gmail.com').length, 0); await core.call('auth.login', { username: 'SARA@gmail.com', password: 'password1' });
+  const r = await reg(core, ' Sara@Gmail.com '); assert.equal(r.verify, 'sara@gmail.com'); assert.ok(r.ticket); assert.match(got.at(-1).to, /<sara@gmail.com>/); assert.equal(db.all('users').length, 1);
+  await assert.rejects(core.call('auth.verify', { ticket: r.ticket, code: '000000' }), /غير صحيح/); await assert.rejects(reg(core, 'sara@gmail.com'), /انتظر/);
+  const v = await core.call('auth.verify', { ticket: r.ticket, code: code() }); assert.ok(v.token); assert.equal(v.user.username, 'sara@gmail.com'); assert.equal(db.all('signups').filter(s => s.email === 'sara@gmail.com').length, 0); await core.call('auth.login', { username: 'SARA@gmail.com', password: 'Sham-river7' });
   tick(6e4); await reg(core, 'sara@gmail.com'); assert.match(text(), /لديك حساب/); assert.equal(code(), undefined);
 });
 test('التخمين محدود، والرمز ينتهي، وإعادة الإرسال تبطل القديم', async () => {
-  const { core, A, code, tick } = await make(); await core.call('admin.mail', { user: 'a@gmail.com', pass: 'a'.repeat(16) }, A); await reg(core, 'n@gmail.com'); const V = c => core.call('auth.verify', { email: 'n@gmail.com', code: c });
+  const { core, A, code, tick } = await make(); await core.call('admin.mail', { user: 'a@gmail.com', pass: 'a'.repeat(16) }, A); const { ticket } = await reg(core, 'n@gmail.com'), V = c => core.call('auth.verify', { ticket, code: c });
   const c1 = code(); for (let i = 0; i < 5; i++) await assert.rejects(V('999999'), /غير صحيح/); await assert.rejects(V(c1), /محاولات كثيرة/);
-  tick(6e4); await core.call('auth.resend', { email: 'n@gmail.com' }, null, '1'); const c2 = code(); assert.notEqual(c1, c2); await assert.rejects(V(c1), /غير صحيح/); tick(16 * 6e4); await assert.rejects(V(c2), /انتهت/);
-  await core.call('auth.resend', { email: 'n@gmail.com' }, null, '1'); assert.ok((await V(code())).token);
+  tick(6e4); await core.call('auth.resend', { ticket }, null, '1'); const c2 = code(); assert.notEqual(c1, c2); await assert.rejects(V(c1), /غير صحيح/); tick(16 * 6e4); await assert.rejects(V(c2), /انتهت/);
+  await core.call('auth.resend', { ticket }, null, '1'); assert.ok((await V(code())).token);
+});
+test('لا أحد يزرع كلمة مروره على بريد غيره', async () => {
+  const { core, A, code, tick } = await make(); await core.call('admin.mail', { user: 'a@gmail.com', pass: 'a'.repeat(16) }, A);
+  const evil = await core.call('auth.register', { name: 'x', email: 'v@gmail.com', password: 'evil-river9' }, null, '6'); tick(6e4); const mine = await reg(core, 'v@gmail.com'), c = code();
+  await assert.rejects(core.call('auth.verify', { email: 'v@gmail.com', code: c }), /انتهت/); await assert.rejects(core.call('auth.verify', { ticket: evil.ticket, code: c }), /غير صحيح/);
+  assert.ok((await core.call('auth.verify', { ticket: mine.ticket, code: c })).token); await core.call('auth.login', { username: 'v@gmail.com', password: 'Sham-river7' }); await assert.rejects(core.call('auth.login', { username: 'v@gmail.com', password: 'evil-river9' }), /غير صحيحة/);
 });

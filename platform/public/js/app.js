@@ -22,7 +22,7 @@ function landing() {
 <footer><p>أداة تدريب ومتابعة، ولا تغني عن المختص. إذا كنت في خطر فاتصل بالطوارئ${s.emergency && html`: <b dir="ltr">${s.emergency}</b>`} أو توجه إلى أقرب مستشفى.</p>${DEMO && html`<button class="btn text" data-act="resetdemo">أعد ضبط التجربة</button>`}</footer></div>`;
 }
 const authBox = m => modal(html`<div class="auth">${scene('morning', 1)}<div>${m === 'login' ? html`<form data-form="login"><h2>أهلًا بعودتك</h2>${field('username', 'البريد الإلكتروني', '', { dir: 'ltr', auto: 'username' })}${field('password', 'كلمة المرور', '', { type: 'password', auto: 'current-password' })}<button class="btn big">دخول</button><p>ليس لديك حساب؟ <button type="button" class="link" data-act="auth" data-v="register">أنشئ حسابًا</button></p>${DEMO && html`<p class="fine">للتجربة: <span dir="ltr">admin / demo1234</span></p>`}</form>` : html`<form data-form="register"><h2>ابدأ بخطوة صغيرة</h2>${field('name', 'الاسم أو الرمز المستعار', '', { max: 60, hint: 'لا يلزم اسمك الحقيقي' })}${field('email', 'البريد الإلكتروني', '', { dir: 'ltr', type: 'email', auto: 'email', hint: 'بريدك الحقيقي، للدخول إلى حسابك' })}${field('password', 'كلمة المرور', '', { type: 'password', auto: 'new-password', hint: '8 أحرف على الأقل' })}<button class="btn big">أنشئ الحساب</button><p>لديك حساب؟ <button type="button" class="link" data-act="auth" data-v="login">ادخل</button></p></form>`}</div></div>`, true);
-const codeBox = email => modal(html`<form class="center codebox" data-form="verify">${sun('wave', 'hey')}<h2>أدخل الرمز</h2><p>أرسلناه إلى <b dir="ltr">${email}</b>. إذا لم تجده فابحث في الرسائل غير المرغوبة.</p><input type="hidden" name="email" value="${email}"><label class="sr" for="code">الرمز من 6 أرقام</label><input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" dir="ltr" placeholder="000000"><button class="btn big">تأكيد</button><button type="button" class="btn text" data-act="resend" data-v="${email}">أرسل رمزًا جديدًا</button></form>`);
+const codeBox = (email, ticket) => modal(html`<form class="center codebox" data-form="verify">${sun('wave', 'hey')}<h2>أدخل الرمز</h2><p>أرسلناه إلى <b dir="ltr">${email}</b>. إذا لم تجده فابحث في الرسائل غير المرغوبة.</p><input type="hidden" name="ticket" value="${ticket}"><label class="sr" for="code">الرمز من 6 أرقام</label><input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" dir="ltr" placeholder="000000"><button class="btn big">تأكيد</button><button type="button" class="btn text" data-act="resend" data-v="${ticket}">أرسل رمزًا جديدًا</button></form>`);
 let seq = 0;
 function draw(top) {
   if (!S.user) { stopTimer(); app.innerHTML = landing(); kashida(app); return; }
@@ -46,6 +46,7 @@ async function route() {
   const my = ++seq; stopTimer(); if (!S.keep) closeModal(); S.keep = false; if (!S.user) return draw(true);
   let [n, a] = parse(); const ok = n === 'prefs' || (staff() ? adminHas(n) : n); if (!ok) { n = staff() ? 'overview' : 'home'; a = ''; }
   if (n !== 'calm') S.free = null; if (!staff() && n === 'inbox') { S.user = await api('me.get').catch(() => S.user); }
+  if (staff() && S.user.mustChange) { n = 'prefs'; a = ''; }
   if (staff() && n !== 'prefs') await loadAdmin(n, a);
   if (my !== seq) return; S.route = [n, a]; let k = history.state?.k; const back = k && seen[k]; if (!k) { k = Date.now() + '-' + ++kn; try { history.replaceState({ k }, ''); } catch { /* لا شيء */ } } here = k; draw(back || true);
 }
@@ -56,7 +57,7 @@ async function greet() { await syncPush(); if (['prefs', 'home', 'overview'].inc
 async function toolRedraw() { savePriv(); draw(); }
 
 const acts = {
-  close: closeModal, async confirmed() { closeModal(); await confirmBox.fn?.(); }, auth(el) { authBox(el.dataset.v); }, resetdemo: resetDemo, async resend(el) { await api('auth.resend', { email: el.dataset.v }); toast('أرسلنا رمزًا جديدًا'); },
+  close: closeModal, async confirmed() { closeModal(); await confirmBox.fn?.(); }, auth(el) { authBox(el.dataset.v); }, resetdemo: resetDemo, async resend(el) { await api('auth.resend', { ticket: el.dataset.v }); toast('أرسلنا رمزًا جديدًا'); },
   async demo(el) { const r = await api('auth.login', { username: el.dataset.v, password: 'demo1234' }); await enter(r.user); },
   async logout() { await leavePush(); await api('auth.logout'); S.user = null; location.hash = ''; draw(true); },
   menu() { modal(html`<h2>المزيد</h2><div class="list">${[...adminNav().slice(4), ['prefs', 'user', 'حسابي']].map(([h, i, t]) => html`<a class="navrow" href="#${h}"><span class="chipi">${duo(i)}</span><span><b>${t}</b></span>${icon('next')}</a>`)}</div>`); },
@@ -69,8 +70,8 @@ function setRate(i, v, done) {
   if (id === 'before' || id === 'after') S.now[id] = v; else { S.priv.drafts['e' + S.route[1]][id] = v; savePriv(); } if (done) { const pop = document.activeElement === i; draw(); if (pop) $('#r-' + id)?.focus({ preventScroll: true }); }
 }
 const forms = { ...userActs(render).forms, ...adminActs(render, reload).forms,
-  async login(f) { await enter((await api('auth.login', f)).user); }, async register(f) { const r = await api('auth.register', f); if (r.verify) return codeBox(r.verify); await enter(r.user); toast('أهلًا بك'); }, async verify(f) { await enter((await api('auth.verify', f)).user); toast('تأكد بريدك، أهلًا بك'); },
-  async password(f) { const u = await api('me.password', f); S.user = u; draw(); toast('تغيّرت كلمة المرور'); }, async delete(f) { const id = S.user.id; await api('me.delete', f); store.del('pv:' + id); S.user = null; location.hash = ''; draw(true); toast('حُذف حسابك'); },
+  async login(f) { await enter((await api('auth.login', f)).user); }, async register(f) { const r = await api('auth.register', f); if (r.verify) return codeBox(r.verify, r.ticket); await enter(r.user); toast('أهلًا بك'); }, async verify(f) { await enter((await api('auth.verify', f)).user); toast('تأكد بريدك، أهلًا بك'); },
+  async username(f) { S.user = await api('me.username', f); draw(); toast('تغيّر اسم الدخول'); }, async password(f) { const first = S.user.mustChange; S.user = await api('me.password', f); toast('تغيّرت كلمة المرور'); if (first && staff()) location.hash = 'overview'; else draw(); }, async delete(f) { const id = S.user.id; await api('me.delete', f); store.del('pv:' + id); S.user = null; location.hash = ''; draw(true); toast('حُذف حسابك'); },
 };
 document.addEventListener('click', async ev => {
   const el = ev.target.closest('[data-act]'); if (!el || el.disabled) return; const act = el.dataset.act; if (act === 'person' && ev.target.closest('a')) return;

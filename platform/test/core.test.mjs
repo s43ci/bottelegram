@@ -8,8 +8,8 @@ async function make() {
   const d = {}, c = n => d[n] ||= {}, cp = v => v == null ? null : structuredClone(v); let n = 0, t = Date.UTC(2026, 0, 1);
   const db = { get: (a, i) => cp(c(a)[i]), put: (a, i, v) => { c(a)[i] = cp(v); }, del: (a, i) => { delete c(a)[i]; }, all: a => Object.values(c(a)).map(cp), allEntries: a => Object.entries(c(a)).map(([k, v]) => [k, cp(v)]) };
   const env = { now: () => t, id: () => 'i' + ++n, token: () => 't' + ++n, digest: async x => 'd' + x, code: () => 'CODE' + ++n + 'XYZ', hash: async p => 'h' + p, verify: async (p, h) => h === 'h' + p };
-  const core = createCore(db, env); await core.newUser('المدير', 'admin', 'password1', 'admin'); await core.newUser('مختص', 'doc', 'password1', 'therapist');
-  const A = (await core.call('auth.login', { username: 'admin', password: 'password1' })).token, T = (await core.call('auth.login', { username: 'doc', password: 'password1' })).token, r = await core.call('auth.register', { name: 'سارة', email: 'sara@gmail.com', password: 'password1' });
+  const core = createCore(db, env); await core.newUser('المدير', 'admin', 'Sham-river7', 'admin'); await core.newUser('مختص', 'doc', 'Sham-river7', 'therapist');
+  const A = (await core.call('auth.login', { username: 'admin', password: 'Sham-river7' })).token, T = (await core.call('auth.login', { username: 'doc', password: 'Sham-river7' })).token, r = await core.call('auth.register', { name: 'سارة', email: 'sara@gmail.com', password: 'Sham-river7' });
   return { core, db, A, T, U: r.token, id: r.user.id, tick: x => { t += x; } };
 }
 const no = (p, re) => assert.rejects(p, e => e.public && re.test(e.message));
@@ -21,7 +21,7 @@ test('القفل المتتابع والدفع المسبق', async () => {
   await core.call('me.exercise', { id: a.id, pre: 5, post: 3 }, U); await core.call('me.exercise', { id: b.id, pre: 5, post: 3 }, U);
   await no(core.call('me.exercise', { id: a.id, pre: 11, post: 3 }, U), /صالحة/);
   assert.equal((await core.call('admin.finance', {}, A)).payments.length, 1);
-  tick(29 * DAY); const u2 = (await core.call('auth.login', { username: 'sara@gmail.com', password: 'password1' })).token; tick(42 * DAY); const u3 = (await core.call('auth.login', { username: 'sara@gmail.com', password: 'password1' })).token;
+  tick(29 * DAY); const u2 = (await core.call('auth.login', { username: 'sara@gmail.com', password: 'Sham-river7' })).token; tick(42 * DAY); const u3 = (await core.call('auth.login', { username: 'sara@gmail.com', password: 'Sham-river7' })).token;
   assert.equal((await core.call('me.get', {}, u3)).pay.status, 'expired'); await no(core.call('me.get', {}, u2), /الجلسة/);
 });
 test('الخصوصية: لا نتائج للمختص بلا موافقة، وتُحذف بيانات الحالة عند الإيقاف', async () => {
@@ -43,7 +43,7 @@ test('رمز التفعيل يعمل مرة واحدة', async () => {
   assert.equal((await core.call('me.redeem', { code: c.toLowerCase() }, U)).active, true); await no(core.call('me.redeem', { code: c }, U), /مستخدم/); await no(core.call('admin.codeDelete', { code: c }, A), /مستخدم/);
 });
 test('قفل الدخول بعد محاولات خاطئة وإغلاق الجلسات', async () => {
-  const { core, A, U, id } = await make(); for (let i = 0; i < 6; i++) await no(core.call('auth.login', { username: 'sara@gmail.com', password: 'x' }, null, '1'), /غير صحيحة/); await no(core.call('auth.login', { username: 'sara@gmail.com', password: 'password1' }, null, '1'), /انتظر/);
+  const { core, A, U, id } = await make(); for (let i = 0; i < 6; i++) await no(core.call('auth.login', { username: 'sara@gmail.com', password: 'x' }, null, '1'), /غير صحيحة/); await no(core.call('auth.login', { username: 'sara@gmail.com', password: 'Sham-river7' }, null, '1'), /انتظر/);
   await core.call('admin.resetPassword', { id }, A); await no(core.call('me.get', {}, U), /الجلسة/);
 });
 test('معايير التعافي', () => {
@@ -66,4 +66,27 @@ test('طلب التفعيل: إرسال وإلغاء ورفض وقبول بضغ�
   await core.call('me.payRequest', { ref: '55' }, U); await core.call('admin.reject', { id, reason: 'لم يصل' }, A); assert.equal((await st()).rejected.reason, 'لم يصل'); assert.equal((await st()).status, 'none'); assert.equal(await paid(), 0);
   await core.call('me.payRequest', {}, U); assert.equal((await st()).rejected, null); await core.call('admin.approve', { id }, A); const me = await core.call('me.get', {}, U); assert.equal(me.active, true);
   await no(core.call('admin.approve', { id }, A), /عولج/); assert.equal(await paid(), 1); await no(core.call('me.payRequest', {}, U), /مفعّل/);
+});
+test('كلمات المرور السهلة مرفوضة، وللإدارة 10 أحرف', async () => {
+  const { core, A, U } = await make(); for (const password of ['12345678', 'password1', 'aaaaaaaa', 'qwerty123', 'noora2026', 'short']) await no(core.call('auth.register', { name: 'x', email: 'noora@gmail.com', password }, null, '9'), /سهلة|8 أحرف/);
+  await no(core.call('me.password', { old: 'Sham-river7', new: 'river-77' }, A), /10 أحرف/); await core.call('me.password', { old: 'Sham-river7', new: 'river-77' }, U);
+});
+test('التخمين الموزّع والتخمين من داخل الحساب', async () => {
+  const { core, U, A, tick } = await make(), bad = (username, ip) => core.call('auth.login', { username, password: 'x' }, null, ip);
+  for (let i = 0; i < 40; i++) await no(bad('u' + i, 'one'), /غير صحيحة/); await no(bad('new', 'one'), /محاولات كثيرة/);
+  for (let i = 0; i < 60; i++) await no(bad('admin', 'ip' + i), /غير صحيحة/); await no(core.call('auth.login', { username: 'admin', password: 'Sham-river7' }, null, 'z'), /محاولات كثيرة/);
+  assert.ok((await core.call('admin.staff', {}, A)).log.some(l => /فاشلة/.test(l.text))); tick(16 * 6e4); await core.call('auth.login', { username: 'admin', password: 'Sham-river7' }, null, 'z');
+  for (let i = 0; i < 6; i++) await no(core.call('me.delete', { password: 'x' + i }, U), /غير صحيحة/); await no(core.call('me.delete', { password: 'Sham-river7' }, U), /محاولات كثيرة/);
+});
+test('كلمة المرور المؤقتة لا تفتح لوحة الإدارة، واسم الدخول يتغير', async () => {
+  const { core, A, U } = await make(); await core.call('admin.staffAdd', { name: 'م', username: 'second', password: 'moon-stone-4', role: 'admin' }, A);
+  const B = (await core.call('auth.login', { username: 'second', password: 'moon-stone-4' })).token; await no(core.call('admin.list', {}, B), /المؤقتة/); await core.call('me.password', { old: 'moon-stone-4', new: 'moon-stone-5' }, B); await core.call('admin.list', {}, B);
+  await no(core.call('me.username', { username: 'admin', password: 'moon-stone-5' }, B), /مستخدم/); await no(core.call('me.username', { username: 'layla', password: 'Sham-river7' }, U), /غير متاح/);
+  await core.call('me.username', { username: 'nasma77', password: 'moon-stone-5' }, B); await no(core.call('auth.login', { username: 'second', password: 'moon-stone-5' }), /غير صحيحة/); await core.call('auth.login', { username: 'nasma77', password: 'moon-stone-5' });
+});
+test('المدخلات الخبيثة', async () => {
+  const { core, db, A, U, id } = await make(); for (const p of [null, [], 'x', 5]) await core.call('me.get', p, U);
+  await core.call('me.exercise', { id: '__proto__', pre: 1, post: 1 }, U).catch(() => {}); await no(core.call('me.session', { week: 1.5 }, U), /صالحة/); await no(core.call('me.daily', { day: '__proto__', on: true }, U), /صالحة/); assert.equal({}.pre, undefined);
+  await no(core.call('admin.get', { id: { a: 1 } }, A), /غير موجود/); for (const role of ['admin', 'user']) await core.call('me.share', { on: true, role, pay: { status: 'active' } }, U); const u = db.get('users', id); assert.equal(u.role, 'user'); assert.equal(u.pay.status, 'none');
+  for (let i = 0; i < 350; i++) { await core.call('me.payRequest', { method: 'x' }, U); await core.call('me.payCancel', {}, U); } assert.ok((await core.call('admin.staff', {}, A)).log.some(l => l.who === 'المدير'));
 });

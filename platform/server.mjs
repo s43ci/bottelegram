@@ -10,7 +10,7 @@ import { connect } from 'node:tls';
 import { connect as plain } from 'node:net';
 import { makeMailCheck, makeMailer } from './mail.mjs';
 import { secure } from './secure.mjs';
-import { HEAD, SCHEMA, indexHtml, manifest, sid, setSid } from './web.mjs';
+import { HEAD, SCHEMA, foreign, indexHtml, manifest, sid, setSid } from './web.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 3000), PUB = join(here, 'public');
@@ -42,7 +42,7 @@ if (!db.all('users').some(u => u.role === 'admin')) {
   const u = await core.newUser('المدير', name, pw, 'admin');
   if (!process.env.ADMIN_PASSWORD) { u.mustChange = true; db.put('users', u.id, u); console.log(`\nأول تشغيل — حساب المدير:\n  اسم الدخول: ${name}\n  كلمة المرور: ${pw}\n(غيّرها بعد الدخول)\n`); }
 }
-setInterval(() => db.allEntries('sessions').forEach(([k, s]) => { if (s.exp < Date.now()) db.del('sessions', k); }), 36e5).unref();
+setInterval(core.sweep, 18e5).unref();
 
 const MIME = { '.webmanifest': 'application/manifest+json; charset=utf-8', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2', '.otf': 'font/otf', '.ttf': 'font/ttf' };
 const send = (res, code, body, h = {}) => { res.writeHead(code, { ...HEAD, ...h }); res.end(body); };
@@ -55,11 +55,12 @@ export const server = http.createServer(async (req, res) => {
     if (path === '/healthz') return send(res, 200, 'ok');
     if (path === '/api') {
       if (req.method !== 'POST' || !(req.headers['content-type'] || '').startsWith('application/json')) return json(res, 405, { error: 'طلب غير صالح' });
-      let size = 0; const parts = []; for await (const c of req) { if ((size += c.length) > 2e5) { json(res, 413, { error: 'الطلب كبير جدًا' }); return req.destroy(); } parts.push(c); }
+      if (foreign(k => req.headers[k], req.headers.host)) return json(res, 403, { error: 'طلب من موقع آخر' });
+      let size = 0; const parts = []; for await (const c of req) { if ((size += c.length) > 6e4) { json(res, 413, { error: 'الطلب كبير جدًا' }); return req.destroy(); } parts.push(c); }
       let b; try { b = JSON.parse(Buffer.concat(parts)); } catch { return json(res, 400, { error: 'طلب غير صالح' }); }
-      const token = sid(req.headers.cookie), secureOn = process.env.SECURE_COOKIE === '1' || req.headers['x-forwarded-proto'] === 'https', cookie = (v, age) => setSid(v, age, secureOn);
+      const secureOn = process.env.SECURE_COOKIE === '1' || req.headers['x-forwarded-proto'] === 'https', token = sid(req.headers.cookie, secureOn), cookie = (v, age) => setSid(v, age, secureOn);
       try {
-        const out = await core.call(String(b?.action), b?.payload || {}, token, req.socket.remoteAddress);
+        const out = await core.call(String(b?.action), b?.payload || {}, token, (process.env.TRUST_PROXY === '1' && req.headers['x-forwarded-for']?.split(',').at(-1).trim()) || req.socket.remoteAddress); // خلف وسيط: TRUST_PROXY=1
         if (out?.token) { const { token: t, ...rest } = out; return json(res, 200, rest, cookie(t, 2592000)); }
         return json(res, 200, out, b.action === 'auth.logout' || b.action === 'me.delete' ? cookie('', 0) : {});
       } catch (e) { if (!e.public) console.error(e); return json(res, e.public ? e.code : 500, { error: e.public ? e.message : 'حدث خطأ في الخادم' }); }

@@ -9,7 +9,9 @@ export const DEFAULTS = {
 };
 const DAY = 864e5;
 const err = (msg, code = 400) => Object.assign(new Error(msg), { public: true, code });
-const str = (v, max = 300) => typeof v === 'string' ? v.trim().slice(0, max) : '';
+// تُحذف محارف التحكم وقلب الاتجاه، لأنها تُستعمل لتزييف الأسماء
+const str = (v, max = 300) => typeof v === 'string' ? v.replace(/[\u0000-\u0008\u000b-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').trim().slice(0, max) : '';
+const int = (v, lo, hi) => { const n = num(v, lo, hi); if (!Number.isInteger(n)) throw err('قيمة غير صالحة'); return n; };
 const num = (v, lo, hi) => { const n = Number(v); if (v === null || v === '' || !Number.isFinite(n) || n < lo || n > hi) throw err('قيمة غير صالحة'); return n; };
 
 // —— حسابات التقرير ——
@@ -44,8 +46,12 @@ export function createCore(db, env) {
   const now = () => env.now ? env.now() : Date.now();
   const settings = () => { const s = { ...DEFAULTS, ...(db.get('kv', 'settings') || {}) }; if (s.platformName === 'تقنيات علاجية في تنظيم الانفعالات') s.platformName = DEFAULTS.platformName; return s; };
   const content = () => db.get('kv', 'content') || {};
-  const log = (who, text) => { const id = env.id(); db.put('log', id, { id, at: now(), who, text }); const all = db.all('log'); if (all.length > 400) all.sort((a, b) => a.at - b.at).slice(0, all.length - 300).forEach(l => db.del('log', l.id)); };
-  const byName = u => db.all('users').find(x => x.username === u);
+  // لأحداث المشاركين حصة منفصلة، حتى لا يمحو أحد سجل الإدارة بكثرة الطلبات
+  const log = (who, text, me) => { const id = env.id(), k = me ? { me: 1 } : {}; db.put('log', id, { id, at: now(), who, text, ...k }); const all = db.all('log').filter(l => !!l.me === !!me); if (all.length > 400) all.sort((a, b) => a.at - b.at).slice(0, all.length - 300).forEach(l => db.del('log', l.id)); };
+  // فهرس الأسماء: الدخول يقرأ صفًا واحدًا، لا كل الحسابات
+  if (!db.get('kv', 'named')) { db.all('users').forEach(u => db.put('names', u.username, { id: u.id })); db.put('kv', 'named', { at: now() }); }
+  const byName = n => { const r = n && db.get('names', n), u = r && db.get('users', r.id); return u?.username === n ? u : undefined; };
+  const drop = u => { endSessions(u.id); dropSubs(u.id); db.del('names', u.username); db.del('users', u.id); };
   const active = u => !settings().requirePrepay || (u.pay?.status === 'active' && (!u.pay.until || u.pay.until > now()));
   const payState = u => u.pay?.status === 'active' && u.pay.until && u.pay.until <= now() ? 'expired' : (u.pay?.status || 'none');
   const self = u => ({ id: u.id, name: u.name, username: u.username, role: u.role, createdAt: u.createdAt, progress: u.progress, share: !!u.share, active: active(u),
@@ -73,8 +79,8 @@ export function createCore(db, env) {
   const local = (t, tz) => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(t).map(x => [x.type, x.value])); return { day: `${p.year}-${p.month}-${p.day}`, min: +p.hour * 60 + +p.minute }; };
   const tick = async () => {
     if (!env.push) return; const have = new Set(db.all('subs').map(s => s.uid));
-    for (const u of db.all('users')) {
-      const r = u.remind; if (!r?.on || !have.has(u.id)) continue;
+    for (const id of have) {
+      const u = db.get('users', id), r = u?.remind; if (!r?.on) continue;
       const t = local(now(), r.tz), [h, m] = r.at.split(':'), late = t.min - (+h * 60 + +m); if (r.last === t.day || late < 0 || late > 180) continue;
       u.remind = { ...r, last: t.day }; save(u);
       const ex = Object.values(u.progress.exercises); if (ex.some(e => local(e.lastAt || e.at, r.tz).day === t.day)) continue;
@@ -94,7 +100,11 @@ export function createCore(db, env) {
     if (full) { o.clinic = u.clinic || { diagnosis: '', notes: '', show: false }; o.messages = u.messages || []; }
     return o;
   };
-  const checkPw = p => { if (typeof p !== 'string' || p.length < 8 || p.length > 200) throw err('كلمة المرور 8 أحرف على الأقل'); return p; };
+  const WEAK = /^(?:(.)\1+|(?:0?123456789?0?|87654321|11223344|12341234|abcd1234|a?abc?123456?|1q2w3e4r5?t?|qwerty\w{0,6}|asdfghjk?l?|iloveyou\d*|pass?w0?o?rd\W?\d{0,4}\W?|admin\w{0,8}|iraq\d{1,4}|baghdad\d{0,4}|welcome\d{0,4}))$/i;
+  const checkPw = (p, u) => {
+    const min = u && u.role !== 'user' ? 10 : 8; if (typeof p !== 'string' || p.length < min || p.length > 200) throw err(`كلمة المرور ${min} أحرف على الأقل`);
+    const l = p.toLowerCase(), n = u?.username?.split('@')[0]; if (WEAK.test(p) || (n && n.length > 2 && l.includes(n))) throw err('كلمة المرور سهلة التخمين. اختر غيرها'); return p;
+  };
   const newUser = async (name, username, password, role, mail) => {
     username = str(username, 120).toLowerCase(); name = str(name, 60);
     if (!name) throw err('اكتب الاسم أو الرمز المستعار');
@@ -103,8 +113,9 @@ export function createCore(db, env) {
     return addUser(name, username, pass, role);
   };
   const addUser = (name, username, pass, role) => {
+    if (byName(username)) throw err('الحساب موجود');
     const u = { id: env.id(), name, username, role, pass, createdAt: now(), lastSeen: now(), progress: { scales: {}, exercises: {}, sessions: {}, daily: {}, startedAt: null }, share: false, pay: { status: 'none' }, messages: [] };
-    db.put('users', u.id, u); return u;
+    db.put('users', u.id, u); db.put('names', username, { id: u.id }); return u;
   };
   // البريد: صيغة سليمة، ثم نطاق حقيقي غير مؤقت، ثم رمز يصل إلى صاحبه
   const TYPO = { 'gmial.com': 'gmail.com', 'gmai.com': 'gmail.com', 'gamil.com': 'gmail.com', 'gnail.com': 'gmail.com', 'gmail.con': 'gmail.com', 'gmail.co': 'gmail.com', 'gmail.cm': 'gmail.com', 'gmaill.com': 'gmail.com', 'gmil.com': 'gmail.com', 'hotmial.com': 'hotmail.com', 'hotmail.con': 'hotmail.com', 'hotmai.com': 'hotmail.com', 'yaho.com': 'yahoo.com', 'yahoo.con': 'yahoo.com', 'outlok.com': 'outlook.com', 'outlook.con': 'outlook.com', 'iclod.com': 'icloud.com', 'icloud.con': 'icloud.com' };
@@ -113,19 +124,22 @@ export function createCore(db, env) {
     if (TYPO[d]) throw err(`هل تقصد ${e.split('@')[0]}@${TYPO[d]}؟ صحّح البريد ثم أكمل`);
     const r = env.mailCheck ? await env.mailCheck(d) : 'ok'; if (r === 'temp') throw err('هذا بريد مؤقت. استعمل بريدك الحقيقي'); if (r === 'none') throw err('هذا البريد غير موجود. تأكد من كتابته'); return e;
   };
-  const limit = (k, n, ms, msg) => { if (fails.size > 5000) fails.clear(); const f = fails.get(k), live = f && now() - f.at < ms; if (live && f.n >= n) throw err(msg, 429); fails.set(k, { n: live ? f.n + 1 : 1, at: live ? f.at : now() }); };
+  // العدّادات محفوظة في القاعدة، فلا تُصفّر بإعادة تشغيل الخادم
+  const count = (k, ms) => { const f = db.get('limits', k); return f && now() - f.at < ms ? f : { n: 0, at: now() }; };
+  const hit = (k, ms) => { const f = count(k, ms); db.put('limits', k, { n: f.n + 1, at: f.at, end: f.at + ms }); return f.n + 1; };
+  const limit = (k, n, ms, msg = 'محاولات كثيرة. انتظر قليلًا ثم حاول') => { if (count(k, ms).n >= n) throw err(msg, 429); hit(k, ms); };
   const letter = (code, note) => ({ subject: code ? `رمز التأكيد ${code}` : 'محاولة تسجيل ببريدك', text: `${code ? `رمزك: ${code}\n` : ''}${note}`, html: `<div dir="rtl" style="font-family:Tahoma,Arial,sans-serif;max-width:420px;margin:auto;padding:24px;color:#1d2440;text-align:center"><h2 style="margin:0 0 12px">${settings().platformName.replace(/[<>&"]/g, '')}</h2>${code ? `<p style="font-size:34px;letter-spacing:8px;font-weight:bold;background:#e8f0ff;color:#2563eb;border-radius:14px;padding:16px;margin:16px 0" dir="ltr">${code}</p>` : ''}<p style="color:#5a6482;line-height:1.7">${note}</p></div>` });
   const post = async (to, m) => { const c = db.get('kv', 'mail'); try { await env.mail({ ...c, name: settings().platformName }, { to, ...m }); } catch (e) { console.error('البريد:', e.message); throw err(e.smtp >= 550 && e.smtp <= 553 ? 'هذا البريد لا يستقبل الرسائل. تأكد من كتابته' : 'تعذر إرسال الرمز الآن. حاول بعد قليل', 502); } };
   const sendCode = async s => {
-    const code = env.pin(); s.codes = [...(s.codes || []).filter(t => now() - t < 36e5), now()]; if (s.codes.length > 5) throw err('طلبت رموزًا كثيرة. حاول بعد ساعة', 429);
+    const h = await env.digest(s.email); limit('gap|' + h, 1, 45e3, 'أرسلنا رمزًا قبل لحظات. انتظر دقيقة ثم حاول'); limit('codes|' + h, 5, 36e5, 'طلبت رموزًا كثيرة. حاول بعد ساعة'); limit('mails', 400, DAY, 'التسجيل مزدحم الآن. حاول لاحقًا');
+    const code = env.pin();
     s.pin = await env.digest(s.email + code); s.tries = 0; s.exp = now() + 15 * 6e4; db.put('signups', s.id, s);
     const taken = byName(s.email); await post(s.email, taken ? letter('', 'لديك حساب مسجل بهذا البريد. ادخل بكلمة مرورك. إذا لم تكن أنت من حاول التسجيل فتجاهل هذه الرسالة.') : letter(code, 'اكتب الرمز في الصفحة خلال 15 دقيقة. إذا لم تطلبه فتجاهل هذه الرسالة.'));
   };
-  const session = async u => { const token = env.token(); db.put('sessions', await env.digest(token), { uid: u.id, exp: now() + 30 * DAY }); return token; };
+  const session = async u => { const token = env.token(); db.put('sessions', await env.digest(token), { uid: u.id, exp: now() + (u.role === 'user' ? 30 : 7) * DAY }); return token; };
   const endSessions = (uid, except) => db.allEntries('sessions').forEach(([k, s]) => { if (s.uid === uid && k !== except) db.del('sessions', k); });
   const save = u => db.put('users', u.id, u);
-  const fails = new Map();
-  const touch = (id, map) => { const v = db.get('users', id); if (!v || v.role !== 'user') throw err('المشارك غير موجود', 404); return v; };
+  const touch = (id, map) => { const v = db.get('users', String(id)); if (!v || v.role !== 'user') throw err('المشارك غير موجود', 404); return v; };
   const addMsg = (u, text, from) => { u.messages = [...(u.messages || []), { id: env.id(), text, from, at: now(), read: false }].slice(-60); };
   const grant = (u, days, amount, method, ref) => {
     const base = u.pay?.status === 'active' && u.pay.until > now() ? u.pay.until : now();
@@ -134,26 +148,29 @@ export function createCore(db, env) {
   };
 
   const open = {
-    'public.info': () => ({ settings: settings(), content: content(), push: env.push?.key || null, hasAdmin: db.all('users').some(u => u.role === 'admin') }),
+    'public.info': () => ({ settings: settings(), content: content(), push: env.push?.key || null }),
     'auth.register': async (p, _u, ip) => {
-      const name = str(p.name, 60); if (!name) throw err('اكتب الاسم أو الرمز المستعار'); checkPw(p.password); limit('reg|' + ip, 12, 6e5, 'محاولات كثيرة. انتظر 10 دقائق ثم حاول'); const email = await mailOf(p.email);
-      if (!env.mail || !db.get('kv', 'mail')) { const u = await newUser(name, email, p.password, 'user', true); return { token: await session(u), user: self(u) }; }
-      const id = await env.digest(email), old = db.get('signups', id); db.allEntries('signups').forEach(([k, s]) => { if (s.exp < now() - 36e5) db.del('signups', k); });
-      if (old && now() - old.codes.at(-1) < 45e3) throw err('أرسلنا رمزًا قبل لحظات. انتظر دقيقة ثم حاول', 429);
-      await sendCode({ id, email, name, pass: await env.hash(p.password), codes: old?.codes }); return { verify: email };
+      const name = str(p.name, 60); if (!name) throw err('اكتب الاسم أو الرمز المستعار'); limit('reg|' + ip, 20, 6e5); const email = await mailOf(p.email); checkPw(p.password, { role: 'user', username: email });
+      if (!env.mail || !db.get('kv', 'mail')) { limit('new', 300, 36e5, 'التسجيل مزدحم الآن. حاول لاحقًا'); const u = await newUser(name, email, p.password, 'user', true); return { token: await session(u), user: self(u) }; }
+      // كل محاولة تسجيل مربوطة بمتصفح صاحبها عبر تذكرة سرية، فلا يستطيع أحد أن يضع كلمة مروره على بريد غيره
+      const ticket = env.token(), id = await env.digest(ticket); db.allEntries('signups').forEach(([k, s]) => { if (s.exp < now() - 36e5) db.del('signups', k); });
+      await sendCode({ id, email, name, pass: await env.hash(p.password) }); return { verify: email, ticket };
     },
-    'auth.resend': async (p, _u, ip) => { limit('reg|' + ip, 12, 6e5, 'محاولات كثيرة. انتظر 10 دقائق ثم حاول'); const s = db.get('signups', await env.digest(str(p.email, 120).toLowerCase())); if (!s) throw err('ابدأ التسجيل من جديد'); if (now() - s.codes.at(-1) < 45e3) throw err('انتظر دقيقة قبل طلب رمز جديد', 429); await sendCode(s); return { ok: true }; },
-    'auth.verify': async p => {
-      const email = str(p.email, 120).toLowerCase(), pin = await env.digest(email + str(p.code, 12).replace(/\D/g, '')), s = db.get('signups', await env.digest(email)); if (!s || s.exp < now()) throw err('انتهت صلاحية الرمز. اطلب رمزًا جديدًا');
+    'auth.resend': async (p, _u, ip) => { limit('reg|' + ip, 20, 6e5); const s = db.get('signups', await env.digest(str(p.ticket, 100))); if (!s) throw err('ابدأ التسجيل من جديد'); await sendCode(s); return { ok: true }; },
+    'auth.verify': async (p, _u, ip) => {
+      limit('try|' + ip, 40, 6e5); const id = await env.digest(str(p.ticket, 100)), email = db.get('signups', id)?.email, pin = await env.digest(email + str(p.code, 12).replace(/\D/g, '')), s = db.get('signups', id); if (!s || s.exp < now()) throw err('انتهت صلاحية الرمز. اطلب رمزًا جديدًا');
       if (s.tries >= 5) throw err('محاولات كثيرة. اطلب رمزًا جديدًا', 429); if (s.pin !== pin || byName(email)) { s.tries++; db.put('signups', s.id, s); throw err('الرمز غير صحيح'); }
       const u = addUser(s.name, email, s.pass, 'user'); u.mailOk = true; save(u); db.del('signups', s.id); return { token: await session(u), user: self(u) };
     },
     'auth.login': async (p, _u, ip) => {
-      const username = str(p.username, 120).toLowerCase(), key = username + '|' + ip, f = fails.get(key);
-      if (f && f.n >= 6 && now() - f.at < 10 * 6e4) throw err('محاولات كثيرة. انتظر 10 دقائق ثم حاول', 429);
-      const u = byName(username), ok = await env.verify(String(p.password || '').slice(0, 200), u?.pass);
-      if (!u || !ok) { if (fails.size > 5000) fails.clear(); fails.set(key, { n: (f && now() - f.at < 10 * 6e4 ? f.n : 0) + 1, at: now() }); throw err('البريد أو كلمة المرور غير صحيحة', 401); }
-      fails.delete(key); u.lastSeen = now(); save(u); return { token: await session(u), user: self(u) };
+      const username = str(p.username, 120).toLowerCase(), key = `in|${username}|${ip}`, T = 9e5;
+      if (count(key, T).n >= 6 || count('ip|' + ip, T).n >= 40 || count('to|' + username, T).n >= 60) throw err('محاولات كثيرة. انتظر ربع ساعة ثم حاول', 429);
+      const was = byName(username), good = await env.verify(String(p.password || '').slice(0, 200), was?.pass), u = byName(username), ok = good && u?.pass === was.pass; // نقرأ الحساب من جديد، فقد يتغير أثناء الفحص
+      if (!u || !ok) {
+        hit(key, T); hit('ip|' + ip, T); if (hit('to|' + username, T) === 6 && u && u.role !== 'user') { log(u.name, 'محاولات دخول فاشلة متكررة على هذا الحساب'); notify(team(['admin']), { title: 'تنبيه أمني', body: 'محاولات دخول كثيرة فاشلة على حساب إدارة.', url: '#team' }); }
+        throw err('البريد أو كلمة المرور غير صحيحة', 401);
+      }
+      db.del('limits', key); u.lastSeen = now(); save(u); if (u.role !== 'user') log(u.name, 'سجّل الدخول'); return { token: await session(u), user: self(u) };
     },
   };
   const me = {
@@ -165,7 +182,7 @@ export function createCore(db, env) {
     },
     'me.pushOff': async (p, u) => { const id = await env.digest(String(p.endpoint || '')); if (db.get('subs', id)?.uid === u.id) db.del('subs', id); return self(u); },
     'me.pushTest': async (_p, u) => {
-      const l = env.push ? subsOf(u.id) : []; if (!l.length) throw err('فعّل الإشعارات أولًا'); const k = 'test|' + u.id, f = fails.get(k); if (f && now() - f.at < 4000) throw err('انتظر لحظة ثم جرّب'); fails.set(k, { n: 0, at: now() });
+      const l = env.push ? subsOf(u.id) : []; if (!l.length) throw err('فعّل الإشعارات أولًا'); limit('test|' + u.id, 1, 4000, 'انتظر لحظة ثم جرّب');
       const msg = { title: 'الإشعارات تعمل', body: 'ستصلك التذكيرات والرسائل هنا.', url: '#prefs', tag: 'test' }, r = await Promise.all(l.map(async s => { const c = await env.push.send(s, msg).catch(() => 0); if ((c === 404 || c === 410) && !gone(s, 0)) { const id = env.id(); db.put('outbox', id, { id, uid: u.id, sub: s.id, msg, n: 1, at: now(), next: now() + WAIT[0] }); return true; } return c >= 200 && c < 300; }));
       if (!r.some(Boolean)) throw err('تعذر إرسال الإشعار الآن. أوقف الإشعارات ثم فعّلها من جديد', 502); return self(u);
     },
@@ -174,7 +191,7 @@ export function createCore(db, env) {
     'me.scale': (p, u) => {
       const s = scaleOf(p.id); if (!s) throw err('مقياس غير معروف');
       if (!Array.isArray(p.answers) || p.answers.length !== 6) throw err('أجب عن العبارات الست');
-      const a = p.answers.map(x => num(x, 0, 4)).map((x, i) => s.reverse?.includes(i) ? 4 - x : x);
+      const a = p.answers.map(x => int(x, 0, 4)).map((x, i) => s.reverse?.includes(i) ? 4 - x : x);
       const pct = Math.round(a.reduce((x, y) => x + y, 0) / 24 * 100), at = now();
       (u.progress.scales[s.id] ||= []).push({ pct, at });
       if (u.progress.scales[s.id].length > 40) u.progress.scales[s.id].splice(1, 1);
@@ -186,28 +203,37 @@ export function createCore(db, env) {
       if (!active(u)) throw err('البرنامج يفتح بعد تفعيل الاشتراك', 402);
       const i = EXERCISES.findIndex(e => e.id === p.id); if (i < 0) throw err('تمرين غير معروف');
       if (i > 0 && !u.progress.exercises[EXERCISES[i - 1].id]) throw err(`أنجز «${EXERCISES[i - 1].name}» أولًا`, 409);
-      const pre = num(p.pre, 0, 10), post = num(p.post, 0, 10), old = u.progress.exercises[p.id], at = now();
+      const pre = int(p.pre, 0, 10), post = int(p.post, 0, 10), old = u.progress.exercises[p.id], at = now();
       u.progress.exercises[p.id] = { pre, post, at: old?.at || at, lastAt: at, times: (old?.times || 0) + 1 };
       u.progress.startedAt ||= at; save(u); return self(u);
     },
-    'me.session': (p, u) => { u.progress.sessions[num(p.week, 1, 8)] = now(); save(u); return self(u); },
-    'me.daily': (p, u) => { const d = num(p.day, 1, 56); if (p.on) u.progress.daily[d] = now(); else delete u.progress.daily[d]; save(u); return self(u); },
-    'me.share': (p, u) => { u.share = !!p.on; u.caseData = p.on ? cleanCase(p.caseData) : null; save(u); log(u.name, p.on ? 'وافق على مشاركة الملخص' : 'أوقف المشاركة'); return self(u); },
+    'me.session': (p, u) => { u.progress.sessions[int(p.week, 1, 8)] = now(); save(u); return self(u); },
+    'me.daily': (p, u) => { const d = int(p.day, 1, 56); if (p.on) u.progress.daily[d] = now(); else delete u.progress.daily[d]; save(u); return self(u); },
+    'me.share': (p, u) => { u.share = !!p.on; u.caseData = p.on ? cleanCase(p.caseData) : null; save(u); log(u.name, p.on ? 'وافق على مشاركة الملخص' : 'أوقف المشاركة', 1); return self(u); },
     'me.case': (p, u) => { if (!u.share) throw err('المشاركة غير مفعّلة'); u.caseData = cleanCase(p.caseData); save(u); return self(u); },
-    'me.payRequest': (p, u) => { if (active(u)) throw err('اشتراكك مفعّل'); const again = u.pay?.status === 'pending'; u.pay = { ...u.pay, status: 'pending', method: str(p.method, 60), ref: str(p.ref, 80), requestedAt: again ? u.pay.requestedAt : now(), rejected: null }; save(u); if (!again) { log(u.name, 'أرسل طلب تفعيل'); notify(team(['admin']), { title: 'طلب تفعيل جديد', body: 'اقبله بضغطة من صفحة الدفع.', url: '#finance' }); } return self(u); },
-    'me.payCancel': (p, u) => { if (u.pay?.status !== 'pending') throw err('لا يوجد طلب معلّق'); u.pay = { ...u.pay, status: 'none' }; save(u); log(u.name, 'ألغى طلب التفعيل'); return self(u); },
+    'me.payRequest': (p, u) => { if (active(u)) throw err('اشتراكك مفعّل'); const again = u.pay?.status === 'pending'; u.pay = { ...u.pay, status: 'pending', method: str(p.method, 60), ref: str(p.ref, 80), requestedAt: again ? u.pay.requestedAt : now(), rejected: null }; save(u); if (!again) { log(u.name, 'أرسل طلب تفعيل', 1); if (count('ask|' + u.id, DAY).n < 3 && hit('ask|' + u.id, DAY)) notify(team(['admin']), { title: 'طلب تفعيل جديد', body: 'اقبله بضغطة من صفحة الدفع.', url: '#finance' }); } return self(u); },
+    'me.payCancel': (p, u) => { if (u.pay?.status !== 'pending') throw err('لا يوجد طلب معلّق'); u.pay = { ...u.pay, status: 'none' }; save(u); log(u.name, 'ألغى طلب التفعيل', 1); return self(u); },
     'me.redeem': (p, u) => {
       const code = str(p.code, 20).toUpperCase(), c = code && db.get('codes', code);
-      const k = 'code|' + u.id, f = fails.get(k); if (f && f.n >= 10 && now() - f.at < 36e5) throw err('محاولات كثيرة. حاول بعد ساعة', 429);
-      if (!c || c.usedBy) { fails.set(k, { n: (f?.n || 0) + 1, at: now() }); throw err('الرمز غير صحيح أو مستخدم'); }
+      const k = 'code|' + u.id; if (count(k, 36e5).n >= 10) throw err('محاولات كثيرة. حاول بعد ساعة', 429);
+      if (!c || c.usedBy) { hit(k, 36e5); throw err('الرمز غير صحيح أو مستخدم'); }
       c.usedBy = u.name; c.uid = u.id; c.usedAt = now(); db.put('codes', code, c);
-      grant(u, c.days, c.amount || 0, 'رمز تفعيل', code); save(u); log(u.name, `فعّل الاشتراك بالرمز ${code}`); return self(u);
+      grant(u, c.days, c.amount || 0, 'رمز تفعيل', code); save(u); log(u.name, `فعّل الاشتراك بالرمز ${code}`, 1); return self(u);
     },
     'me.readMessages': (_p, u) => { (u.messages || []).forEach(m => m.read = true); save(u); return self(u); },
-    'me.password': async (p, u, _ip, key) => { if (!await env.verify(String(p.old || ''), u.pass)) throw err('كلمة المرور الحالية غير صحيحة'); u.pass = await env.hash(checkPw(p.new)); u.mustChange = false; save(u); endSessions(u.id, key); return self(u); },
-    'me.delete': async (p, u) => { if (u.role !== 'user') throw err('لا يمكن حذف حساب الإدارة من هنا'); if (!await env.verify(String(p.password || ''), u.pass)) throw err('كلمة المرور غير صحيحة'); endSessions(u.id); dropSubs(u.id); db.del('users', u.id); db.all('payments').filter(x => x.uid === u.id).forEach(x => db.put('payments', x.id, { ...x, uid: null, name: 'حساب محذوف' })); db.all('codes').filter(x => x.uid === u.id).forEach(x => db.put('codes', x.code, { ...x, uid: null, usedBy: 'حساب محذوف' })); db.all('log').filter(x => x.who === u.name).forEach(x => db.put('log', x.id, { ...x, who: 'حساب محذوف' })); return { ok: true }; },
+    'me.password': async (p, u0, _ip, key) => {
+      await proof(u0, p.old, 'كلمة المرور الحالية غير صحيحة'); if (p.new === p.old) throw err('اختر كلمة مرور جديدة غير الحالية'); const pass = await env.hash(checkPw(p.new, u0)), u = db.get('users', u0.id); if (u?.pass !== u0.pass) throw err('تغيّر الحساب. سجّل الدخول من جديد', 401);
+      u.pass = pass; u.mustChange = false; save(u); endSessions(u.id, key); if (u.role !== 'user') log(u.name, 'غيّر كلمة مروره'); return self(u);
+    },
+    // اسم الدخول «admin» أول ما يجربه المخترقون، لذلك يمكن للفريق تغييره
+    'me.username': async (p, u0) => {
+      if (u0.role === 'user') throw err('غير متاح', 403); const n = str(p.username, 40).toLowerCase(); if (!/^[a-z0-9._-]{5,40}$/.test(n)) throw err('اسم الدخول: 5 أحرف إنكليزية أو أرقام على الأقل'); await proof(u0, p.password, 'كلمة المرور غير صحيحة'); const u = db.get('users', u0.id); if (!u || byName(n)) throw err('اسم الدخول مستخدم، جرّب غيره');
+      db.del('names', u.username); u.username = n; db.put('names', n, { id: u.id }); save(u); log(u.name, 'غيّر اسم دخوله'); return self(u);
+    },
+    'me.delete': async (p, u) => { if (u.role !== 'user') throw err('لا يمكن حذف حساب الإدارة من هنا'); await proof(u, p.password, 'كلمة المرور غير صحيحة'); drop(u); db.all('payments').filter(x => x.uid === u.id).forEach(x => db.put('payments', x.id, { ...x, uid: null, name: 'حساب محذوف' })); db.all('codes').filter(x => x.uid === u.id).forEach(x => db.put('codes', x.code, { ...x, uid: null, usedBy: 'حساب محذوف' })); db.all('log').filter(x => x.who === u.name).forEach(x => db.put('log', x.id, { ...x, who: 'حساب محذوف' })); return { ok: true }; },
     'auth.logout': (_p, _u, _ip, key) => { db.del('sessions', key); return { ok: true }; },
   };
+  const proof = async (u, pw, msg) => { const k = 'proof|' + u.id; if (count(k, 9e5).n >= 6) throw err('محاولات كثيرة. انتظر ربع ساعة ثم حاول', 429); if (!await env.verify(String(pw || '').slice(0, 200), u.pass)) { hit(k, 9e5); throw err(msg); } db.del('limits', k); };
   const zone = z => { try { new Intl.DateTimeFormat('en', { timeZone: String(z) }); return String(z); } catch { return 'Asia/Baghdad'; } };
   const cleanCase = c => c ? Object.fromEntries(['code', 'age', 'gender', 'education', 'job', 'marital', 'reason', 'therapy', 'meds'].map(k => [k, str(String(c[k] ?? ''), 500)])) : null;
   const staff = { // المدير والمختص
@@ -224,8 +250,8 @@ export function createCore(db, env) {
     'admin.deactivate': (p, a) => { const u = touch(p.id); u.pay = { ...u.pay, status: 'none', until: null }; save(u); log(a.name, `أوقف اشتراك ${u.name}`); return forStaff(u, a.role, true); },
     'admin.codes': (p, a) => { const n = num(p.count, 1, 50), out = []; for (let i = 0; i < n; i++) { const code = env.code(); db.put('codes', code, { code, days: num(p.days, 1, 730), amount: num(p.amount || 0, 0, 1e9), at: now() }); out.push(code); } log(a.name, `أنشأ ${n} رموز تفعيل`); return { codes: out }; },
     'admin.codeDelete': (p, a) => { const c = db.get('codes', str(p.code, 20)); if (!c || c.usedBy) throw err('لا يمكن حذف رمز مستخدم'); db.del('codes', c.code); return { ok: true }; },
-    'admin.resetPassword': async (p, a) => { const u = db.get('users', String(p.id)); if (!u || u.id === a.id) throw err('حساب غير صالح'); const pw = env.code().toLowerCase(); u.pass = await env.hash(pw); u.mustChange = true; save(u); endSessions(u.id); log(a.name, `أعاد تعيين كلمة مرور ${u.name}`); return { password: pw }; },
-    'admin.delete': (p, a) => { const u = db.get('users', String(p.id)); if (!u || u.id === a.id) throw err('لا يمكن حذف هذا الحساب'); endSessions(u.id); dropSubs(u.id); db.del('users', u.id); log(a.name, `حذف حساب ${u.name}`); return { ok: true }; },
+    'admin.resetPassword': async (p, a) => { let u = db.get('users', String(p.id)); if (!u || u.id === a.id) throw err('حساب غير صالح'); const pw = env.code().toLowerCase(), pass = await env.hash(pw); u = db.get('users', u.id); if (!u) throw err('حساب غير صالح'); u.pass = pass; u.mustChange = true; save(u); endSessions(u.id); log(a.name, `أعاد تعيين كلمة مرور ${u.name}`); return { password: pw }; },
+    'admin.delete': (p, a) => { const u = db.get('users', String(p.id)); if (!u || u.id === a.id) throw err('لا يمكن حذف هذا الحساب'); drop(u); log(a.name, `حذف حساب ${u.name}`); return { ok: true }; },
     'admin.mail': async (p, a) => {
       if (p.off) { db.del('kv', 'mail'); log(a.name, 'أوقف رمز التأكيد'); return self(a); } if (!env.mail) throw err('غير متاح في هذه النسخة');
       const user = str(p.user, 120).toLowerCase(), pass = str(p.pass, 60).replace(/\s/g, ''); if (!/^[^\s<>@]+@[^\s<>@]+\.[a-z]{2,}$/.test(user)) throw err('اكتب بريد Gmail كاملًا'); if (pass.length !== 16) throw err('كلمة مرور التطبيق 16 حرفًا، وهي غير كلمة مرور Gmail');
@@ -247,17 +273,20 @@ export function createCore(db, env) {
       db.put('kv', 'content', c); log(a.name, `${p.reset ? 'استعاد النص الأصلي' : 'عدّل نص'} «${(ex || sc).name}»`); return c;
     },
     'admin.staff': () => ({ staff: db.all('users').filter(u => u.role !== 'user').map(u => ({ id: u.id, name: u.name, username: u.username, role: u.role, lastSeen: u.lastSeen })), log: db.all('log').sort((a, b) => b.at - a.at).slice(0, 60) }),
-    'admin.staffAdd': async (p, a) => { const u = await newUser(p.name, p.username, p.password, p.role === 'admin' ? 'admin' : 'therapist'); u.mustChange = true; save(u); log(a.name, `أضاف ${u.name} إلى الفريق`); return { ok: true }; },
+    'admin.staffAdd': async (p, a) => { checkPw(p.password, { role: 'therapist', username: str(p.username, 40).toLowerCase() }); const u = await newUser(p.name, p.username, p.password, p.role === 'admin' ? 'admin' : 'therapist'); u.mustChange = true; save(u); log(a.name, `أضاف ${u.name} إلى الفريق`); return { ok: true }; },
   };
   return {
     newUser, settings, tick, flush, nextPush: () => Math.min(...db.all('outbox').map(m => m.next)),
-    async call(action, payload = {}, token, ip = '') {
+    sweep: () => { for (const [c, dead] of [['sessions', s => s.exp < now()], ['limits', l => l.end < now()], ['signups', s => s.exp < now() - 36e5], ['dead', d => d.at < now() - 30 * DAY]]) db.allEntries(c).forEach(([k, v]) => { if (dead(v)) db.del(c, k); }); },
+    async call(action, payload, token, ip = '') {
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) payload = {};
       if (Object.hasOwn(open, action)) return open[action](payload, null, ip);
       const key = token ? await env.digest(token) : '', s = key && db.get('sessions', key), u = s && s.exp > now() ? db.get('users', s.uid) : null;
       if (!u) throw err('انتهت الجلسة. سجّل الدخول من جديد', 401);
       const fn = Object.hasOwn(me, action) ? me[action] : u.role !== 'user' && Object.hasOwn(staff, action) ? staff[action] : u.role === 'admin' && Object.hasOwn(admin, action) ? admin[action] : null;
       if (!fn) throw err('لا تملك صلاحية لهذا الإجراء', 403);
-      return fn(payload && typeof payload === 'object' ? payload : {}, u, ip, key);
+      if (u.mustChange && u.role !== 'user' && !Object.hasOwn(me, action)) throw err('غيّر كلمة المرور المؤقتة أولًا', 403);
+      return fn(payload, u, ip, key);
     },
   };
 }

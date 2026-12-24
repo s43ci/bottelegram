@@ -14,8 +14,8 @@ async function make() {
   const host = `127.0.0.1:${srv.address().port}`, d = {}, c = n => d[n] ||= {}, cp = v => v == null ? null : structuredClone(v); let n = 0, t = Date.UTC(2026, 0, 1, 10);
   const db = { get: (a, i) => cp(c(a)[i]), put: (a, i, v) => { c(a)[i] = cp(v); }, del: (a, i) => { delete c(a)[i]; }, all: a => Object.values(c(a)).map(cp), allEntries: a => Object.entries(c(a)).map(([k, v]) => [k, cp(v)]) };
   const env = { now: () => t, id: () => 'i' + ++n, token: () => 't' + ++n, digest: async x => 'd' + x, code: () => 'C' + ++n, hash: async p => 'h' + p, verify: async (p, h) => h === 'h' + p, push: makePush(db, () => 'https://x.test', host) };
-  const core = createCore(db, env); await core.newUser('المدير', 'admin', 'password1', 'admin');
-  const A = (await core.call('auth.login', { username: 'admin', password: 'password1' })).token, r = await core.call('auth.register', { name: 'سارة', email: 'sara@gmail.com', password: 'password1' });
+  const core = createCore(db, env); await core.newUser('المدير', 'admin', 'Sham-river7', 'admin');
+  const A = (await core.call('auth.login', { username: 'admin', password: 'Sham-river7' })).token, r = await core.call('auth.register', { name: 'سارة', email: 'sara@gmail.com', password: 'Sham-river7' });
   const e = createECDH('prime256v1'); e.generateKeys(); const auth = randomBytes(16), keys = { p256dh: e.getPublicKey('base64url'), auth: auth.toString('base64url') };
   const read = b => { const hk = (i, s, x, l) => Buffer.from(hkdfSync('sha256', i, s, x, l)), pub = b.subarray(21, 86), salt = b.subarray(0, 16), ikm = hk(e.computeSecret(pub), auth, Buffer.concat([Buffer.from('WebPush: info\0'), e.getPublicKey(), pub]), 32), x = createDecipheriv('aes-128-gcm', hk(ikm, salt, 'Content-Encoding: aes128gcm\0', 16), hk(ikm, salt, 'Content-Encoding: nonce\0', 12)); x.setAuthTag(b.subarray(-16)); const o = Buffer.concat([x.update(b.subarray(86, -16)), x.final()]); assert.equal(o.at(-1), 2); return JSON.parse(o.subarray(0, -1)); };
   return { core, db, env, A, U: r.token, id: r.user.id, got, plan, read, sub: { endpoint: `http://${host}/a`, keys }, tick: x => { t += x; } };

@@ -5,10 +5,19 @@ import { connect } from 'cloudflare:sockets';
 import { makeMailCheck, makeMailer } from './mail.mjs';
 import { makePush } from './push.mjs';
 import { secure } from './secure.mjs';
-import { HEAD, SCHEMA, indexHtml, manifest, sid, setSid } from './web.mjs';
+import { HEAD, SCHEMA, foreign, indexHtml, manifest, sid, setSid } from './web.mjs';
 
 const json = (code, o, h) => new Response(JSON.stringify(o), { status: code, headers: { ...HEAD, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...h } });
 const MIN = 60e3;
+// عنوان الزائر. في IPv6 يملك البيت الواحد ملايين العناوين، فنعدّها عنوانًا واحدًا
+const net = req => { const ip = req.headers.get('cf-connecting-ip') || ''; if (!ip.includes(':') || ip.includes('.')) return ip; const [a, b = ''] = ip.split('::'), h = a.split(':').filter(Boolean), t = b.split(':').filter(Boolean); return [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill('0'), ...t].slice(0, 4).join(':'); };
+async function gate(req, env) { // يُرفض السيئ هنا قبل أن يصل إلى قاعدة البيانات
+  if (req.method !== 'POST' || !(req.headers.get('content-type') || '').startsWith('application/json')) return json(405, { error: 'طلب غير صالح' });
+  if (foreign(k => req.headers.get(k), new URL(req.url).host)) return json(403, { error: 'طلب من موقع آخر' });
+  if (env.API_LIMIT && !(await env.API_LIMIT.limit({ key: net(req) })).success) return json(429, { error: 'طلبات كثيرة. انتظر دقيقة ثم حاول' });
+  const parts = []; let size = 0; for await (const c of req.body || []) { if ((size += c.length) > 6e4) return json(413, { error: 'الطلب كبير جدًا' }); parts.push(c); }
+  return new Request(req.url, { method: 'POST', headers: req.headers, body: Buffer.concat(parts) });
+}
 
 export class Platform extends DurableObject {
   constructor(ctx, env) {
@@ -29,7 +38,7 @@ export class Platform extends DurableObject {
   }
   // كل دقيقة: التذكير اليومي وإعادة إرسال الإشعارات المتعثرة
   async alarm() {
-    try { await this.core.tick(); if (new Date().getUTCMinutes() === 0) this.db.allEntries('sessions').forEach(([k, s]) => { if (s.exp < Date.now()) this.db.del('sessions', k); }); } catch (e) { console.error('الإشعارات:', e.message); }
+    try { await this.core.tick(); if (new Date().getUTCMinutes() % 30 === 0) this.core.sweep(); } catch (e) { console.error('الإشعارات:', e.message); }
     await this.wake();
   }
   // المنبه بعد دقيقة، أو أقرب إذا كان إشعار ينتظر إعادة المحاولة
@@ -38,11 +47,11 @@ export class Platform extends DurableObject {
   async fetch(req) {
     const url = new URL(req.url), https = url.protocol === 'https:';
     if (!this.site && https) { this.site = url.origin; this.db.put('kv', 'site', this.site); }
-    if (!this.ready) return json(503, { error: 'المنصة تحتاج كلمة مرور المدير. أضف ADMIN_PASSWORD (8 أحرف على الأقل) من Settings ثم Variables and Secrets' });
-    const text = await req.text(); if (text.length > 2e5) return json(413, { error: 'الطلب كبير جدًا' });
+    if (!this.ready) return json(503, { error: 'المنصة تحتاج كلمة مرور المدير. أضف ADMIN_PASSWORD (10 أحرف على الأقل) من Settings ثم Variables and Secrets' });
+    const text = await req.text();
     let b; try { b = JSON.parse(text); } catch { return json(400, { error: 'طلب غير صالح' }); }
     try {
-      const out = await this.core.call(String(b?.action), b?.payload || {}, sid(req.headers.get('cookie')), req.headers.get('cf-connecting-ip') || '');
+      const out = await this.core.call(String(b?.action), b?.payload || {}, sid(req.headers.get('cookie'), https), net(req));
       this.ctx.waitUntil(this.core.flush().then(() => this.wake()).catch(e => console.error(e)));
       if (out?.token) { const { token, ...rest } = out; return json(200, rest, setSid(token, 2592000, https)); }
       return json(200, out, b.action === 'auth.logout' || b.action === 'me.delete' ? setSid('', 0, https) : {});
@@ -54,7 +63,7 @@ export default {
   async fetch(req, env) {
     const { pathname: path } = new URL(req.url), stub = () => env.PLATFORM.get(env.PLATFORM.idFromName('main'), { locationHint: 'me' });
     if (path === '/healthz') return new Response('ok');
-    if (path === '/api') return req.method === 'POST' && (req.headers.get('content-type') || '').startsWith('application/json') ? stub().fetch(req) : json(405, { error: 'طلب غير صالح' });
+    if (path === '/api') { const r = await gate(req, env); return r instanceof Response ? r : stub().fetch(r); }
     if (req.method !== 'GET' && req.method !== 'HEAD') return new Response('', { status: 405, headers: HEAD });
     const r = await env.ASSETS.fetch(new Request(new URL(path === '/index.html' ? '/' : path, req.url))), page = path === '/' || path === '/index.html', man = path === '/manifest.webmanifest';
     if (!r.ok || (!page && !man)) return r;
