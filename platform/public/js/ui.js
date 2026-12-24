@@ -1,4 +1,5 @@
 import * as A from './art.js';
+import { sunSvg } from './sun.js';
 import { ICONS } from './icons.js';
 import { kashida } from './kashida.js';
 class Raw { constructor(s) { this.s = s; } toString() { return this.s; } }
@@ -11,6 +12,7 @@ export const $ = (q, r = document) => r.querySelector(q);
 export const icon = (n, c = '', k = 0) => raw(`<svg class="i ${c}" viewBox="0 0 24 24" aria-hidden="true">${(ICONS[n] || ICONS.accept)[k]}</svg>`);
 export const duo = (n, c = '') => A.FACES.has(n) ? raw(A.face(n, c)) : icon(n, c, 1), solid = (n, c = '') => icon(n, c, 2);
 
+export const sun = (k, c) => raw(sunSvg(k, c));
 export const scene = (k, faces) => raw(A.scene(k, faces)), character = k => raw(A.character(k));
 
 export const fmtDate = t => new Date(t).toLocaleDateString('ar-IQ-u-nu-latn-ca-gregory', { day: 'numeric', month: 'long', year: 'numeric' });
@@ -42,4 +44,4 @@ export const rateLive = (box, v) => {
 export const rate = (id, v) => html`<div class="rate" data-z="${ZN(v)}" style="--p:${(v ?? 5) / 10};--c:${tone(v)}"><div class="rtop"><div class="rnum"><b>${v ?? '–'}</b><span>${FEEL(v)}</span></div><button type="button" class="iconbtn" data-act="rstep" data-v="-1" aria-label="أقل">${icon('minus')}</button><button type="button" class="iconbtn" data-act="rstep" data-v="1" aria-label="أكثر">${icon('plus')}</button></div><div class="rs"><i class="rt"></i><input type="range" id="r-${id}" min="0" max="10" step="1" value="${v ?? 5}" data-rate="${id}" aria-label="الشدة من 0 إلى 10"><span class="rf" aria-hidden="true"><svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="29"/><g fill="#3b2b45"><circle cx="23" cy="31" r="3.300"/><circle cx="41" cy="31" r="3.300"/></g><g fill="none" stroke="#3b2b45" stroke-width="3" stroke-linecap="round"><path class="mo" d="${mouth(v)}"/><path class="br" d="${brow(v)}"/></g></svg></span></div><div class="rk" aria-hidden="true"><span>هادئ</span><span>شديد جدًا</span></div></div>`;
 export const field = (id, label, value = '', o = {}) => html`<label class="field" for="${id}"><span>${label}</span>${o.area ? html`<textarea id="${id}" name="${id}" rows="${o.rows || 3}" placeholder="${o.ph || ''}" maxlength="${o.max || 2000}">${value}</textarea>` : o.options ? html`<select id="${id}" name="${id}">${o.options.map(x => { const [k, t] = Array.isArray(x) ? x : [x, x || 'اختر']; return html`<option value="${k}" ${String(k) === String(value) ? 'selected' : ''}>${t}</option>`; })}</select>` : html`<input id="${id}" name="${id}" type="${o.type || 'text'}" value="${value}" placeholder="${o.ph || ''}" ${o.dir ? html`dir="${o.dir}"` : ''} ${o.auto ? html`autocomplete="${o.auto}"` : ''} ${o.type === 'number' ? html`min="${o.min ?? 0}" inputmode="numeric"` : html`maxlength="${o.max || 200}"`}>`}${o.hint && html`<small>${o.hint}</small>`}</label>`;
 export const toggle = (act, on, label, hint) => html`<button type="button" class="toggle ${on ? 'on' : ''}" role="switch" aria-checked="${!!on}" data-act="${act}"><i></i><span><b>${label}</b>${hint && html`<small>${hint}</small>`}</span></button>`;
-export const empty = (ic, title, text, btn) => html`<div class="empty">${duo(ic)}<h3>${title}</h3><p>${text}</p>${btn}</div>`;
+export const empty = (ic, title, text, btn) => html`<div class="empty">${sun('calm')}<h3>${title}</h3><p>${text}</p>${btn}</div>`;

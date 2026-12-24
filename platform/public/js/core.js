@@ -3,7 +3,7 @@ import { EXERCISES, SCALES } from './content.js';
 
 export const LEVEL = p => p < 25 ? 'low' : p < 60 ? 'mid' : 'high';
 export const DEFAULTS = {
-  platformName: 'تقنيات علاجية في تنظيم الانفعالات', specialist: '', contact: '', emergency: '',
+  platformName: 'مشاعري', specialist: '', contact: '', emergency: '',
   requirePrepay: true, price: 50000, currency: 'د.ع', accessDays: 70, payInfo: '',
   headFont: 'Almarai', bodyFont: 'Almarai', announcement: '',
 };
@@ -42,7 +42,7 @@ export const VERDICT = { recovery: 'مؤشرات تعافٍ', partial: 'تحسّ
 export function createCore(db, env) {
   // db: get(coll,id) put(coll,id,val) del(coll,id) all(coll)
   const now = () => env.now ? env.now() : Date.now();
-  const settings = () => ({ ...DEFAULTS, ...(db.get('kv', 'settings') || {}) });
+  const settings = () => { const s = { ...DEFAULTS, ...(db.get('kv', 'settings') || {}) }; if (s.platformName === 'تقنيات علاجية في تنظيم الانفعالات') s.platformName = DEFAULTS.platformName; return s; };
   const content = () => db.get('kv', 'content') || {};
   const log = (who, text) => { const id = env.id(); db.put('log', id, { id, at: now(), who, text }); const all = db.all('log'); if (all.length > 400) all.sort((a, b) => a.at - b.at).slice(0, all.length - 300).forEach(l => db.del('log', l.id)); };
   const byName = u => db.all('users').find(x => x.username === u);

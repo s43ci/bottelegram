@@ -1,5 +1,5 @@
 // التثبيت كتطبيق وإشعارات الجهاز
-import { html, duo, icon, field, toggle, toast, modal, closeModal, $ } from './ui.js';
+import { html, duo, icon, field, sun, toggle, toast, modal, closeModal, $ } from './ui.js';
 import { S, api } from './state.js';
 import { DEMO, store } from './api.js';
 const ua = navigator.userAgent, IOS = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1), DROID = /Android/.test(ua);
@@ -54,16 +54,16 @@ export function notifyBar() {
   return html`<section class="nbar">${duo('bell')}<p><b>${t[0]}</b>${t[1]}</p>${['off', 'demo'].includes(st) ? html`<button class="btn sm" data-act="pushon">${t[2]}</button>` : html`<a class="btn sm" href="#prefs">${t[2]}</a>`}</section>`;
 }
 const snooze = k => store.set('later:' + k, String(Date.now())), due = k => Date.now() - Number(store.get('later:' + k) || 0) > 3 * 864e5;
-const sheet = (face, h, body, btn, k) => modal(html`<div class="center ask1"><span class="hey">${duo(face)}</span><h2>${h}</h2>${body}${btn}<button class="btn text" data-act="later" data-k="${k}">لاحقًا</button></div>`);
+const sheet = (face, h, body, btn, k) => modal(html`<div class="center ask1">${sun(face, 'hey')}<h2>${h}</h2>${body}${btn}<button class="btn text" data-act="later" data-k="${k}">لاحقًا</button></div>`);
 // يظهر وحده بعد الدخول: التثبيت أولًا ثم الإشعارات
 export function nudge() {
   if (DEMO || !S.user || $('#dlg').open || document.querySelector('.focusing')) return;
   if (INSTALL() && due('install')) {
-    if (prompt) return sheet('joy', DROID ? 'ثبّتها على هاتفك' : 'ثبّتها على جهازك', html`<p>تفتح بلمسة واحدة من الشاشة الرئيسية، مثل أي تطبيق.</p>`, html`<button class="btn big" data-act="install">ثبّت التطبيق</button>`, 'install');
-    if (IOS) return sheet('joy', 'أضفها إلى شاشتك', iosSteps, html`<button class="btn big" data-act="later" data-k="install">فهمت</button>`, 'install');
-    if (INAPP) return sheet('surprise', 'افتحها في Chrome', html`<p>${MSG.inapp}</p>`, html`<button class="btn big" data-act="later" data-k="install">فهمت</button>`, 'install');
+    if (prompt) return sheet('wave', DROID ? 'ثبّتها على هاتفك' : 'ثبّتها على جهازك', html`<p>تفتح بلمسة واحدة من الشاشة الرئيسية، مثل أي تطبيق.</p>`, html`<button class="btn big" data-act="install">ثبّت التطبيق</button>`, 'install');
+    if (IOS) return sheet('wave', 'أضفها إلى شاشتك', iosSteps, html`<button class="btn big" data-act="later" data-k="install">فهمت</button>`, 'install');
+    if (INAPP) return sheet('think', 'افتحها في Chrome', html`<p>${MSG.inapp}</p>`, html`<button class="btn big" data-act="later" data-k="install">فهمت</button>`, 'install');
   }
-  if (N.state === 'off' && store.get(offKey()) !== '1' && due('push')) sheet('joy', 'نذكّرك كل يوم؟', html`<p>${S.user.role === 'user' ? 'تذكير واحد بوقت تختاره، ورسائل المختص عندما تصل. النص عام ولا يكشف شيئًا على شاشة القفل.' : 'يصلك كل طلب تفعيل وكل تنبيه عن مشارك فورًا.'}</p>`, html`<button class="btn big" data-act="pushon">فعّل الإشعارات</button>`, 'push');
+  if (N.state === 'off' && store.get(offKey()) !== '1' && due('push')) sheet('happy', 'نذكّرك كل يوم؟', html`<p>${S.user.role === 'user' ? 'تذكير واحد بوقت تختاره، ورسائل المختص عندما تصل. النص عام ولا يكشف شيئًا على شاشة القفل.' : 'يصلك كل طلب تفعيل وكل تنبيه عن مشارك فورًا.'}</p>`, html`<button class="btn big" data-act="pushon">فعّل الإشعارات</button>`, 'push');
 }
 export const notifyActs = render => ({
   async install() { if (!prompt) return; const p = prompt; prompt = null; closeModal(); await p.prompt(); const c = await p.userChoice; if (c.outcome !== 'accepted') snooze('install'); render(); setTimeout(nudge, 900); },

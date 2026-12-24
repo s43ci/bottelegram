@@ -1,4 +1,5 @@
 // رسوم المنصة: وجوه المشاعر، ومشاهد الطبيعة، وشخصيات المقاييس. كلها SVG بلا ملفات.
+import { sunG } from './sun.js';
 let n = 0;
 const INK = '#3b2b45', e2 = (x1, x2, y, r = 3.100) => `<circle cx="${x1}" cy="${y}" r="${r}"/><circle cx="${x2}" cy="${y}" r="${r}"/>`, ln = d => `<path d="${d}" fill="none" stroke="${INK}" stroke-width="2.800" stroke-linecap="round" stroke-linejoin="round"/>`;
 const F = {
@@ -29,14 +30,14 @@ const PAL = { // سماء عليا، سماء سفلى، شمس، ثلاث طب�
   night: ['#ddd6ff', '#fff0f0', '#ffe08a', '#d2c8ff', '#b2a4f8', '#a596f3', '#7667d9'], mint: ['#d0f5e8', '#fdfbe0', '#ffd045', '#b9ecd6', '#83dabb', '#4fc49d', '#36a783'],
   peach: ['#ffe2cf', '#fffbe9', '#ff9f68', '#ffdcae', '#ffc27d', '#ffa65c', '#f0874a'], rose: ['#ffdfea', '#fff8ec', '#ffbf52', '#ffcfde', '#ffacc6', '#f98bae', '#ea6d96'],
 };
-const cloud = (x, y, s) => `<path transform="translate(${x} ${y}) scale(${s})" fill="#fff" opacity=".9" d="M14 30a13 13 0 0 1 0-26 18 18 0 0 1 33-3 15 15 0 0 1 6 29z"/>`;
-const tree = (x, y, s, c) => `<g transform="translate(${x} ${y}) scale(${s})"><path d="M-1.500 0h3v-14h-3z" fill="#a8765a"/><ellipse cy="-22" rx="10" ry="14" fill="${c}"/><ellipse cx="-3" cy="-26" rx="5" ry="7" fill="#fff" opacity=".22"/></g>`;
+export const cloud = (x, y, s) => `<path transform="translate(${x} ${y}) scale(${s})" fill="#fff" opacity=".9" d="M14 30a13 13 0 0 1 0-26 18 18 0 0 1 33-3 15 15 0 0 1 6 29z"/>`;
+export const tree = (x, y, s, c) => `<g transform="translate(${x} ${y}) scale(${s})"><path d="M-1.500 0h3v-14h-3z" fill="#a8765a"/><ellipse cy="-22" rx="10" ry="14" fill="${c}"/><ellipse cx="-3" cy="-26" rx="5" ry="7" fill="#fff" opacity=".22"/></g>`;
 export function scene(k = 'morning', faces) { // العناصر على اليسار، واليمين فارغ للنص
   const p = PAL[k] || PAL.morning, u = 's' + ++n, sea = k === 'sea';
   const pop = (id, x, y, s) => `<g transform="translate(${x} ${y}) scale(${s})">${faceG(id, 'p' + ++n)}</g>`;
   return `<svg class="scene" viewBox="0 0 400 200" preserveAspectRatio="xMinYMid slice" aria-hidden="true"><defs><linearGradient id="${u}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${p[0]}"/><stop offset="1" stop-color="${p[1]}"/></linearGradient></defs><path fill="url(#${u})" d="M0 0h400v200H0z"/>
-${k === 'night' ? `<path d="M108 34a27 27 0 1 0 24 40 22 22 0 0 1-24-40z" fill="${p[2]}"/><g fill="#fff"><circle cx="60" cy="40" r="2.500"/><circle cx="150" cy="28" r="2"/><circle cx="34" cy="78" r="2"/><circle cx="176" cy="66" r="2.500"/></g>` : faces ? '' : `<circle cx="104" cy="70" r="46" fill="${p[2]}" opacity=".18"/><circle cx="104" cy="70" r="30" fill="${p[2]}"/>`}${cloud(22, 34, .8)}${cloud(158, 22, .62)}
-${faces ? pop('joy', 78, 30, 1.150) + pop('anxiety', 26, 78, .75) : ''}<path d="M0 132c50-34 100-36 160-8s140 30 240-2v78H0z" fill="${p[3]}"/>${faces ? pop('sadness', 134, 92, .8) : ''}
+${k === 'night' ? `<path d="M108 34a27 27 0 1 0 24 40 22 22 0 0 1-24-40z" fill="${p[2]}"/><g fill="#fff"><circle cx="60" cy="40" r="2.500"/><circle cx="150" cy="28" r="2"/><circle cx="34" cy="78" r="2"/><circle cx="176" cy="66" r="2.500"/></g>` : faces ? '' : `<circle cx="104" cy="72" r="50" fill="${p[2]}" opacity=".2"/><g transform="translate(66 34) scale(.63)">${sunG('happy', 'q' + ++n)}</g>`}${cloud(22, 34, .8)}${cloud(158, 22, .62)}
+${faces ? `<g transform="translate(66 14) scale(.8)">${sunG('wave', 'q' + ++n)}</g>` + pop('anxiety', 26, 78, .75) : ''}<path d="M0 132c50-34 100-36 160-8s140 30 240-2v78H0z" fill="${p[3]}"/>${faces ? pop('sadness', 134, 92, .8) : ''}
 <path d="M0 158c60-28 120-22 190-4s140 12 210-12v58H0z" fill="${p[4]}"/>${faces ? pop('anger', 74, 124, .68) + pop('surprise', 188, 122, .62) : sea ? '<path d="M118 146h44l-7 12h-30z" fill="#ff8a6b"/><path d="M138 144v-34l22 30z" fill="#fff"/><path d="M135 144v-26l-14 24z" fill="#ffe7c2"/>' : tree(48, 152, 1, p[6]) + tree(68, 150, .75, p[6])}
 <path d="M0 182c70-20 150-16 220-6s120 4 180-6v30H0z" fill="${p[5]}"/>${sea || faces ? '' : `<g fill="#fff"><circle cx="26" cy="186" r="2.500"/><circle cx="96" cy="184" r="2"/><circle cx="142" cy="190" r="2.500"/></g>`}</svg>`;
 }
