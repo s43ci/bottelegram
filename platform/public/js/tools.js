@@ -5,7 +5,7 @@ const PAT = { sigh: [['شهيق', 3, 1.300], ['شهيق ثانٍ', 1, 1.500], ['
 const GR = [['5', 'أشياء تراها'], ['4', 'أشياء تلمسها'], ['3', 'أصوات تسمعها'], ['2', 'رائحتان تشمهما'], ['1', 'شيء تتذوقه']];
 let timer; export const stopTimer = () => { clearInterval(timer); timer = null; };
 
-export const wheelView = st => { const e = EMOTIONS.find(x => x.id === st.emotion); return html`<div class="wheel">${EMOTIONS.map(x => html`<button type="button" class="petal ${x.color} ${st.emotion === x.id ? 'on' : ''}" data-act="t-emo" data-id="${x.id}" aria-pressed="${st.emotion === x.id}">${duo(x.id)}<span>${x.name}</span></button>`)}</div>
+export const wheelView = st => { const e = EMOTIONS.find(x => x.id === st.emotion); return html`<div class="wheel">${EMOTIONS.map(x => html`<button type="button" class="petal ${st.emotion === x.id ? 'on' : ''}" data-act="t-emo" data-id="${x.id}" aria-pressed="${st.emotion === x.id}">${duo(x.id)}<span>${x.name}</span></button>`)}</div>
 ${e && html`<h3>أي كلمة أدق؟</h3><div class="chips">${[...e.fine, `${e.name} بشكل عام`].map(w => html`<button type="button" class="chip ${st.word === w ? 'on' : ''}" data-act="t-word" data-w="${w}" aria-pressed="${st.word === w}">${w}</button>`)}</div>`}
 ${st.word && html`<div class="emocard ${e.color}"><h3>${st.word}</h3><dl><dt>رسالته</dt><dd>${e.msg}</dd><dt>في الجسد</dt><dd>${e.body}</dd><dt>محفزات شائعة</dt><dd>${e.trig}</dd></dl></div>`}`; };
 const bodyMap = st => { const at = { head: [100, 34, 26, 26], jaw: [100, 62, 17, 9], throat: [100, 78, 12, 9], shoulders: [100, 100, 54, 14], chest: [100, 132, 34, 20], stomach: [100, 174, 28, 22], hands: [100, 204, 78, 11], legs: [100, 268, 32, 58] }, on = st.parts || [];

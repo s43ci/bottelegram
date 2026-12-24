@@ -5,7 +5,7 @@ export const LEVEL = p => p < 25 ? 'low' : p < 60 ? 'mid' : 'high';
 export const DEFAULTS = {
   platformName: 'تقنيات علاجية في تنظيم الانفعالات', specialist: '', contact: '', emergency: '',
   requirePrepay: true, price: 50000, currency: 'د.ع', accessDays: 70, payInfo: '',
-  headFont: 'Zain', bodyFont: 'Zain', announcement: '',
+  headFont: 'Almarai', bodyFont: 'Almarai', announcement: '',
 };
 const DAY = 864e5;
 const err = (msg, code = 400) => Object.assign(new Error(msg), { public: true, code });

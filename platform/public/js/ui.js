@@ -1,4 +1,4 @@
-import { IMAGES } from './images.js';
+import * as A from './art.js';
 import { ICONS } from './icons.js';
 import { kashida } from './kashida.js';
 class Raw { constructor(s) { this.s = s; } toString() { return this.s; } }
@@ -8,21 +8,10 @@ const val = v => v === null || v === undefined || v === false ? '' : Array.isArr
 export const html = (s, ...v) => raw(s.reduce((a, x, i) => a + x + (i < v.length ? val(v[i]) : ''), ''));
 export const $ = (q, r = document) => r.querySelector(q);
 
-export const icon = (n, c = '', k = 0) => raw(`<svg class="i ${c}" viewBox="0 0 256 256" aria-hidden="true">${(ICONS[n] || ICONS.accept)[k]}</svg>`);
-export const duo = (n, c = '') => icon(n, c, 1), solid = (n, c = '') => icon(n, c, 2);
+export const icon = (n, c = '', k = 0) => raw(`<svg class="i ${c}" viewBox="0 0 24 24" aria-hidden="true">${(ICONS[n] || ICONS.accept)[k]}</svg>`);
+export const duo = (n, c = '') => A.FACES.has(n) ? raw(A.face(n, c)) : icon(n, c, 1), solid = (n, c = '') => icon(n, c, 2);
 
-// مشهد الطقس: p من 0 (عاصفة) إلى 1 (صفاء)
-let sid = 0;
-export function scene(p = 0) {
-  const u = 's' + ++sid, storm = 1 - p, cloud = (x, y, s, o, c) => `<g transform="translate(${x} ${y}) scale(${s})" opacity="${o.toFixed(2)}" fill="${c}"><ellipse cx="0" cy="0" rx="120" ry="38"/><circle cx="-48" cy="-24" r="44"/><circle cx="18" cy="-40" r="58"/><circle cx="72" cy="-16" r="38"/></g>`;
-  return raw(`<svg class="scene" viewBox="0 0 1200 520" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><defs><linearGradient id="${u}a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0d4a4d"/><stop offset=".55" stop-color="${p > .6 ? '#5f9c98' : '#2f6f70'}"/><stop offset="1" stop-color="#ffc6a0"/></linearGradient><linearGradient id="${u}b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffb58c"/><stop offset="1" stop-color="#12585b"/></linearGradient></defs>
-<rect width="1200" height="520" fill="url(#${u}a)"/><circle cx="330" cy="${380 - p * 210}" r="150" fill="#ffd9b8" opacity=".22"/><circle cx="330" cy="${380 - p * 210}" r="88" fill="#ffe3c4"/><circle cx="330" cy="${380 - p * 210}" r="70" fill="#fff0dc"/>
-${cloud(180, 120, 1.300, .25 + storm * .7, '#0a3b3e')}${cloud(520, 80, 1.600, .15 + storm * .7, '#114f52')}${cloud(60, 230, 1, .1 + storm * .6, '#1c6466')}${cloud(960, 150, .7, .18, '#ffe9d6')}
-${storm > .35 ? `<g stroke="#bfe0dd" stroke-width="2.500" opacity="${(storm * .5).toFixed(2)}">${Array.from({ length: 26 }, (_, i) => `<path d="M${60 + i * 23} ${190 + (i * 53) % 90}l-9 34"/>`).join('')}</g>` : ''}
-<path d="M0 360C160 290 300 330 430 350S720 270 880 320s220 40 320 10v190H0z" fill="#e9906c" opacity=".55"/><path d="M0 390c180-50 320-20 480-5s300-60 460-30 180 25 260 10v155H0z" fill="#1b6466"/>
-<path d="M0 425h1200v95H0z" fill="url(#${u}b)"/><path d="M200 446h260M240 466h180M270 488h120" stroke="#ffe9d2" stroke-width="5" stroke-linecap="round" opacity=".7"/><path d="M700 520c60-70 220-95 500-88v88z" fill="#0a3437"/><g fill="#0a2a2c"><circle cx="905" cy="392" r="10"/><path d="M893 446c0-32 4-42 12-42s12 10 12 42z"/></g></svg>`);
-}
-export const art = (name, fallback, alt = '') => IMAGES[name] ? html`<img class="scene" src="${IMAGES[name]}" alt="${alt}">` : fallback;
+export const scene = (k, faces) => raw(A.scene(k, faces)), character = k => raw(A.character(k));
 
 export const fmtDate = t => new Date(t).toLocaleDateString('ar-IQ-u-nu-latn-ca-gregory', { day: 'numeric', month: 'long', year: 'numeric' });
 export const fmtShort = t => new Date(t).toLocaleDateString('ar-IQ-u-nu-latn-ca-gregory', { day: 'numeric', month: 'short' });

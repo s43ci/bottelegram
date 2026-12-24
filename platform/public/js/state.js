@@ -8,7 +8,7 @@ export const uid = () => Date.now().toString(36) + Math.random().toString(36).sl
 export async function api(a, p) { return call(a, p); }
 export const ex = id => { const e = EXERCISES.find(x => x.id === id); return e && { ...e, ...(S.info.content[id] || {}) }; };
 export const sc = id => { const s = SCALES.find(x => x.id === id); return s && { ...s, ...(S.info.content[id] || {}) }; };
-export const FONTS = ['Zain', 'Alexandria', 'IBM Plex Sans Arabic', 'Readex Pro', 'Tajawal', 'Cairo', 'Almarai', 'Noto Kufi Arabic', 'El Messiri'];
+export const FONTS = ['Almarai', 'Alexandria', 'IBM Plex Sans Arabic', 'Readex Pro', 'Tajawal', 'Cairo', 'Zain', 'Rubik', 'Noto Kufi Arabic', 'El Messiri'];
 export function applyFonts(h, b) {
   const l = document.getElementById('gf'), fam = [...new Set([h, b])].filter(f => FONTS.includes(f)).map(f => 'family=' + f.replace(/ /g, '+') + ({ Zain: ':wght@400;700;800', Almarai: ':wght@400;700;800', Tajawal: ':wght@400;500;700;800', 'IBM Plex Sans Arabic': ':wght@400;500;600;700' }[f] || ':wght@400..700')).join('&');
   if (fam) { const u = `https://fonts.googleapis.com/css2?${fam}&display=swap`; if (l.getAttribute('href') !== u) l.href = u; }
