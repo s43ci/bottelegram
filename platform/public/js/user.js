@@ -27,7 +27,7 @@ const steps = d => [{ h: `session-${d.n}`, t: d.session.title, s: `جلسة، ${
 // قائمة خطوات اليوم: المنجز بعلامة، والتالي بزر، والباقي مقفل
 function stepList(d, j) {
   const l = steps(d), next = j.cur?.n === d.n && j.open && S.user.active ? l.findIndex(x => !x.ok) : -1;
-  return html`<ul class="plan">${l.map((x, i) => { const st = x.ok ? 'done' : i === next ? 'next' : 'locked'; return html`<li class="${st}"><button data-act="step" data-h="${x.h}" data-n="${d.n}"><i>${x.ok ? icon('check') : ''}</i><span><b>${x.t}</b><small>${x.s}</small></span>${st === 'next' ? html`<em>${solid('play')}</em>` : st === 'locked' ? icon('lock', 'lk') : ''}</button></li>`; })}</ul>`;
+  return html`<ul class="plan">${l.map((x, i) => { const st = x.ok ? 'done' : i === next ? 'next' : j.free && S.user.active ? 'open' : 'locked'; return html`<li class="${st}"><button data-act="step" data-h="${x.h}" data-n="${d.n}"><i>${x.ok ? icon('check') : ''}</i><span><b>${x.t}</b><small>${x.s}</small></span>${st === 'next' ? html`<em>${solid('play')}</em>` : st === 'locked' ? icon('lock', 'lk') : st === 'open' ? icon('next', 'lk') : ''}</button></li>`; })}</ul>`;
 }
 const nextStep = j => j.cur && j.open ? steps(j.cur).find(x => !x.ok) : null;
 const weekStrip = () => {
@@ -81,7 +81,7 @@ ${left.length > 0 && html`<a class="note" href="#scale-${left[0]}">${icon('scale
 <details class="fold"><summary>${icon('cal')}<span>خطوات يومية صغيرة (اختيارية)</span></summary><div class="checks">${DAILY.slice(w * 7 - 7, w * 7).map((t, k) => { const d = w * 7 - 6 + k; return html`<button class="checkrow ${p.daily[d] ? 'on' : ''}" role="checkbox" aria-checked="${!!p.daily[d]}" data-act="daily" data-d="${d}"><i>${icon('check')}</i><span>${t}</span></button>`; })}</div></details><div class="row between pager">${w > 1 ? html`<a class="btn ghost" href="#program-${w - 1}">الأسبوع السابق</a>` : html`<span></span>`}${w < 8 && html`<a class="btn ghost" href="#program-${w + 1}">الأسبوع التالي</a>`}</div></section>`;
   },
   session(n) {
-    n = +n; const s = SESSIONS[n - 1], j = J(); if (!s) return views.program(); if (!P().sessions[n]) { if (!S.user.active) return views.activate(); if (j.cur?.n !== n || !j.open) return views.program(String(s.week)); }
+    n = +n; const s = SESSIONS[n - 1], j = J(); if (!s) return views.program(); if (!P().sessions[n]) { if (!S.user.active) return views.activate(); if (!j.free && (j.cur?.n !== n || !j.open)) return views.program(String(s.week)); }
     const d = S.priv.drafts.sess?.w === n ? S.priv.drafts.sess : (S.priv.drafts.sess = { w: n, i: 0 }), m = s.screens.length, sr = s.screens[d.i], [img, pos] = WIMG[s.week - 1];
     return html`<section class="focus sess">${fhead(d.i ? 'home' : 'back', `الجلسة ${n} من 24`, html`<span class="muted num">${d.i + 1} / ${m + 1}</span>`)}${ticks(m + 1, d.i)}${sr && d.i === 0 && html`<div class="shead">${photo(img, pos)}<div>${kind(s.type)}<b>${s.title}</b></div></div>`}
 ${sr ? html`<h1 data-raw>${sr.h}</h1><p class="lead">${sr.t}</p>${sr.list && html`<ul class="bul">${sr.list.map(x => { const k = x.indexOf(':'); return html`<li>${k > 0 && k < 30 ? html`<b>${x.slice(0, k)}</b><span>${x.slice(k + 1)}</span>` : x}</li>`; })}</ul>`}` : html`<h1>سؤال سريع</h1>${toolView({ kind: 'quiz', items: [s.quiz] }, d)}`}
@@ -198,7 +198,7 @@ export function userActs(render) {
     planedit() { S.pdays = [...(S.user.plan?.days || PLAN_DAYS)]; planBox(); },
     step(el) {
       const j = J(), n = +el.dataset.n, h = el.dataset.h, isS = h.startsWith('session'), done = isS ? P().sessions[n] : P().exercises[h.slice(3)]; if (done) return go(h); if (!S.user.active) return go('activate');
-      const nx = nextStep(j); if (nx?.h === h) return go(h); const later = j.cur && !j.open, same = j.cur?.n === n;
+      const nx = nextStep(j); if (nx?.h === h || j.free && S.user.active) return go(h); const later = j.cur && !j.open, same = j.cur?.n === n;
       modal(html`<div class="center">${icon('lock', 'huge')}<h2>${later && same ? `تفتح ${when(j.opens)}` : 'تفتح بالترتيب'}</h2><p>${later && same ? 'الراحة بين الجلسات تثبّت ما تعلمته. تستطيع إعادة أي جلسة سابقة الآن.' : nx ? html`كل خطوة تُبنى على ما قبلها. التالي: <b>${nx.t}</b>` : `جلستك القادمة هي الجلسة ${j.cur?.n}.`}</p>${nx && html`<button class="btn big" data-act="jump" data-h="${nx.h}">انتقل إليها</button>`}</div>`);
     },
     jump(el) { closeModal(); go(el.dataset.h); }, goback() { stopTimer(); if (S.route[0] === 'start') { S.priv.intake.i--; savePriv(); return render(true); } if (history.length > 1) history.back(); else go('home'); },
@@ -210,7 +210,7 @@ export function userActs(render) {
     },
     refsave(el) { S.priv.reflect[el.dataset.id] = $('#refedit').value; S.priv.drafts['e' + el.dataset.id].ref = $('#refedit').value; savePriv(); toast('حُفظ'); },
     async daily(el) { const d = +el.dataset.d; put(await api('me.daily', { day: d, on: !P().daily[d] })); render(); },
-    sessnav(el) { S.priv.drafts.sess.i += +el.dataset.v; savePriv(); render(true); }, async sessdone() { const n = +S.route[1], again = P().sessions[n]; put(await api('me.session', { n })); delete S.priv.drafts.sess; savePriv(); const nx = !again && nextStep(J()); if (nx) { toast('اكتملت الجلسة. الآن التمرين'); go(nx.h); } else go('home'); },
+    sessnav(el) { S.priv.drafts.sess.i += +el.dataset.v; savePriv(); render(true); }, async sessdone() { const n = +S.route[1], again = P().sessions[n]; put(await api('me.session', { n })); delete S.priv.drafts.sess; savePriv(); const j = J(), nx = !again && (j.free ? steps(j.days[n - 1]).find(x => !x.ok) : nextStep(j)); if (nx) { toast('اكتملت الجلسة. الآن التمرين'); go(nx.h); } else go('home'); },
     nowgo(el) { S.now.step = +el.dataset.v; render(true); },
     nowsave() { const n = S.now, at = Date.now(); S.priv.checkins.push({ id: uid(), at, emotion: n.emotion, word: n.word, before: n.before, after: n.after, recovery: Math.max(1, Math.round((at - n.t0) / 6e4)) }); S.priv.journal.push({ id: uid(), at: n.t0, emotion: n.emotion, word: n.word, level: n.before, situation: 'تسجيل سريع', thought: n.thought || '' }); savePriv(); S.now = null; toast('حُفظ في مفكرتك'); go('home'); },
     jnew() { journalForm(); }, jedit(el) { journalForm(S.priv.journal.find(x => x.id === el.dataset.id)); }, jf(el) { S.jf = el.dataset.id; render(); },

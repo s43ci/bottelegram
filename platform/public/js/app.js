@@ -83,6 +83,8 @@ document.addEventListener('click', async ev => {
   } catch (e) { fail(e); }
 });
 document.addEventListener('submit', async ev => { const f = ev.target.closest('[data-form]'); if (!f) return; ev.preventDefault(); const b = f.querySelector('button:not([type=button])'); if (b.disabled) return; b.disabled = true; try { await forms[f.dataset.form](Object.fromEntries(new FormData(f))); } catch (e) { fail(e); } finally { b.disabled = false; } });
+// لا نسخ ولا حفظ للنصوص والصور. حقول الكتابة والرموز التي ينسخها المدير تبقى تعمل
+for (const k of ['copy', 'cut', 'contextmenu', 'dragstart']) document.addEventListener(k, ev => { const n = ev.target.nodeType === 1 ? ev.target : ev.target.parentElement; if (!n?.closest('input, textarea, .sel, .codes, .bigcode')) ev.preventDefault(); });
 // مربعات الكتابة تكبر مع النص. المتصفحات الحديثة تفعلها وحدها، وهذا للباقي
 if (!CSS.supports('field-sizing', 'content')) {
   const fit = (t, len = t.value.length) => { if (!t.offsetParent) return; if (len < (t._n ?? 0)) { const y = scrollY; t.style.height = 'auto'; t.style.height = t.scrollHeight + 3 + 'px'; if (scrollY !== y) scrollTo(0, y); } else if (t.scrollHeight > t.clientHeight) t.style.height = t.scrollHeight + 3 + 'px'; t._n = len; };

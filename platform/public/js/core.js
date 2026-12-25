@@ -4,7 +4,7 @@ import { EXERCISES, SCALES, DAYS } from './content.js';
 export const LEVEL = p => p < 25 ? 'low' : p < 60 ? 'mid' : 'high';
 export const DEFAULTS = {
   platformName: 'مشاعري', specialist: '', contact: '', emergency: '',
-  requirePrepay: false, pace: true, price: 50000, currency: 'د.ع', accessDays: 70, payInfo: '',
+  requirePrepay: false, pace: false, price: 50000, currency: 'د.ع', accessDays: 70, payInfo: '',
   headFont: 'IBM Plex Sans Arabic', bodyFont: 'IBM Plex Sans Arabic', announcement: '',
 };
 const DAY = 864e5;
@@ -32,10 +32,10 @@ export function journey(p, plan, now = Date.now(), pace = true) {
   });
   const cur = days.find(d => !d.done) || null, prev = cur && days[cur.n - 2], pick = plan?.days?.length ? plan.days : PLAN_DAYS; let opens = null;
   if (prev && pace && !cur.sess) { opens = dayKey(prev.at, plan?.tz) + 1; while (!pick.includes(weekday(opens))) opens++; }
-  return { days, cur, open: !!cur && (opens === null || dayKey(now, plan?.tz) >= opens), opens, done: days.filter(d => d.done).length };
+  return { days, cur, free: !pace, open: !!cur && (opens === null || dayKey(now, plan?.tz) >= opens), opens, done: days.filter(d => d.done).length };
 }
 export const currentWeek = p => journey(p).cur?.week || 8;
-export const canExercise = (p, j, id) => { if (p.exercises?.[id]) return true; const d = j.cur; if (!d || !j.open || !d.sess) return false; const next = d.ex.find(e => !p.exercises?.[e.id]); return next?.id === id; };
+export const canExercise = (p, j, id) => { if (p.exercises?.[id] || j.free) return true; const d = j.cur; if (!d || !j.open || !d.sess) return false; const next = d.ex.find(e => !p.exercises?.[e.id]); return next?.id === id; };
 export const stageOf = (p, plan) => !p.scales?.reg?.length ? 'new' : !plan ? 'plan' : journey(p).cur ? 'active' : 'done';
 // إعادة اختبار تنظيم المشاعر: بعد الأسبوع الرابع، وبعد الختام
 export function retest(p) { const j = journey(p), last = p.scales?.reg?.at(-1)?.at || 0; for (const [n, k] of [[24, 'end'], [12, 'mid']]) if (j.days[n - 1].done) return last < j.days[n - 1].at ? k : null; return null; }
@@ -75,6 +75,8 @@ export function createCore(db, env) {
     const o = db.get('kv', 'settings'); if (o) db.put('kv', 'settings', { ...o, requirePrepay: false, headFont: DEFAULTS.headFont, bodyFont: DEFAULTS.bodyFont });
     db.all('users').forEach(u => { if (u.progress && Object.keys(u.progress.sessions || {}).length) { u.progress.sessions = Object.fromEntries(Object.entries(u.progress.sessions).map(([w, at]) => [(w - 1) * 3 + 1, at])); db.put('users', u.id, u); } }); db.put('kv', 'v2', { at: now() });
   }
+  // كل الجلسات مفتوحة للتجربة. من الإعدادات يعود فتح كل جلسة في يومها
+  if (!db.get('kv', 'v3')) { const c = db.get('kv', 'settings'); if (c) db.put('kv', 'settings', { ...c, pace: false }); db.put('kv', 'v3', { at: now() }); }
   const drop = u => { endSessions(u.id); dropSubs(u.id); db.del('names', u.username); db.del('users', u.id); };
   const active = u => !settings().requirePrepay || (u.pay?.status === 'active' && (!u.pay.until || u.pay.until > now()));
   const payState = u => u.pay?.status === 'active' && u.pay.until && u.pay.until <= now() ? 'expired' : (u.pay?.status || 'none');
@@ -235,7 +237,7 @@ export function createCore(db, env) {
     },
     'me.session': (p, u) => {
       const n = int(p.n, 1, DAYS.length); if (!active(u)) throw err('البرنامج يفتح بعد تفعيل الاشتراك', 402); if (u.progress.sessions[n]) return self(u);
-      const j = way(u); if (j.cur?.n !== n) throw err('أكمل اليوم السابق أولًا', 409); if (!j.open) throw err('تفتح هذه الجلسة في يومك العلاجي القادم', 409);
+      const j = way(u); if (!j.free && j.cur?.n !== n) throw err('أكمل اليوم السابق أولًا', 409); if (!j.free && !j.open) throw err('تفتح هذه الجلسة في يومك العلاجي القادم', 409);
       u.progress.sessions[n] = now(); save(u); return self(u);
     },
     'me.plan': (p, u) => {

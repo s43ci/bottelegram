@@ -15,12 +15,12 @@ async function make(free) {
 const ready = async (core, U) => { await core.call('me.scale', { id: 'reg', answers: [3, 3, 3, 3, 3, 3] }, U); await core.call('me.plan', { days: [0, 2, 4], tz: 'Asia/Baghdad' }, U); };
 const no = (p, re) => assert.rejects(p, e => e.public && re.test(e.message));
 test('القفل المتتابع والدفع المسبق', async () => {
-  const { core, A, U, id, tick } = await make(), [a, b] = EXERCISES;
+  const { core, A, U, id, tick } = await make(), [a, b] = EXERCISES; await core.call('admin.settings', { pace: true }, A);
   await no(core.call('me.exercise', { id: a.id, pre: 5, post: 3 }, U), /تفعيل/);
   await core.call('admin.activate', { id, days: 70, amount: 100 }, A);
   await no(core.call('me.exercise', { id: a.id, pre: 5, post: 3 }, U), /الاختبار|باختبار/); await no(core.call('me.plan', { days: [0, 2, 4] }, U), /باختبار/); await ready(core, U);
   await no(core.call('me.exercise', { id: a.id, pre: 5, post: 3 }, U), /أولًا/); await core.call('me.session', { n: 1 }, U); await no(core.call('me.exercise', { id: b.id, pre: 5, post: 3 }, U), /أولًا/);
-  await core.call('me.exercise', { id: a.id, pre: 5, post: 3 }, U); await no(core.call('me.session', { n: 3 }, U), /السابق/); await core.call('me.session', { n: 2 }, U); await core.call('me.exercise', { id: b.id, pre: 5, post: 3 }, U);
+  await core.call('me.exercise', { id: a.id, pre: 5, post: 3 }, U); await no(core.call('me.session', { n: 3 }, U), /السابق/); tick(3 * DAY); await core.call('me.session', { n: 2 }, U); await core.call('me.exercise', { id: b.id, pre: 5, post: 3 }, U);
   await no(core.call('me.exercise', { id: a.id, pre: 11, post: 3 }, U), /صالحة/);
   assert.equal((await core.call('admin.finance', {}, A)).payments.length, 1);
   tick(29 * DAY); const u2 = (await core.call('auth.login', { username: 'sara@gmail.com', password: 'Sham-river7' })).token; tick(42 * DAY); const u3 = (await core.call('auth.login', { username: 'sara@gmail.com', password: 'Sham-river7' })).token;
@@ -61,6 +61,7 @@ test('سلامة المحتوى', () => {
 });
 test('الرحلة كاملة: مجانية، وتفتح كل جلسة في يومها', async () => {
   const { core, A, T, U, id, tick } = await make(1), day = async d => { await core.call('me.session', { n: d.n }, U); for (const e of d.ex) await core.call('me.exercise', { id: e.id, pre: 7, post: 4 }, U); };
+  assert.equal((await core.call('public.info', {})).settings.pace, false); await core.call('admin.settings', { pace: true }, A);
   assert.equal((await core.call('public.info', {})).settings.requirePrepay, false); assert.equal((await core.call('me.get', {}, U)).stage, 'new'); await no(core.call('me.session', { n: 1 }, U), /باختبار/);
   for (const days of [[0, 2], [0, 0, 2], [0, 2, 9], 'x', null]) await no(core.call('me.plan', { days }, U), /./); await ready(core, U); assert.equal((await core.call('me.get', {}, U)).stage, 'active');
   await day(DAYS[0]); await no(core.call('me.session', { n: 2 }, U), /القادم/); // الخميس 1 كانون الثاني، والقادم الأحد
@@ -68,13 +69,17 @@ test('الرحلة كاملة: مجانية، وتفتح كل جلسة في يو
   await core.call('admin.settings', { pace: false }, A); for (const d of DAYS.slice(2, 12)) await day(d); await core.call('me.share', { on: true, caseData: {} }, U); v = await core.call('admin.get', { id }, T); assert.equal(v.retest, 'mid'); assert.equal(v.days, 12);
   tick(1000); await core.call('me.scale', { id: 'reg', answers: [1, 1, 1, 1, 1, 1] }, U); tick(1000); assert.equal((await core.call('admin.get', { id }, T)).retest, null); for (const d of DAYS.slice(12)) await day(d); v = await core.call('admin.get', { id }, T); assert.equal(v.stage, 'done'); assert.equal(v.retest, 'end'); assert.equal(v.verdict, 'recovery'); assert.equal(v.done, 32);
 });
+test('كل الجلسات مفتوحة: أي ترتيب، بعد الاختبار فقط', async () => {
+  const { core, U } = await make(1), last = EXERCISES.at(-1).id; await no(core.call('me.session', { n: 20 }, U), /باختبار/); await no(core.call('me.exercise', { id: last, pre: 5, post: 3 }, U), /باختبار/); await ready(core, U);
+  await core.call('me.exercise', { id: last, pre: 5, post: 3 }, U); const u = await core.call('me.session', { n: 20 }, U); assert.ok(u.progress.sessions[20] && u.progress.exercises[last]); assert.equal(u.stage, 'active');
+});
 test('أيام العلاج: توقيت محلي وتأخر بلا عقوبة', () => {
   const p = { sessions: { 1: Date.UTC(2026, 0, 4, 20) }, exercises: { [DAYS[0].ex[0].id]: { at: Date.UTC(2026, 0, 4, 22) } } }, j = t => journey(p, { days: [0, 1, 4], tz: 'Asia/Baghdad' }, t).open; // 1 صباح الاثنين في بغداد
   assert.equal(j(Date.UTC(2026, 0, 5, 12)), false); assert.equal(j(Date.UTC(2026, 0, 7, 20)), false); assert.equal(j(Date.UTC(2026, 0, 7, 22)), true); assert.equal(j(Date.UTC(2026, 1, 20)), true);
 });
 test('انتقال البيانات القديمة', async () => {
-  const { core, db, id } = await make(), u = db.get('users', id); u.progress.sessions = { 1: 5, 3: 9 }; db.put('users', id, u); db.put('kv', 'v2', null); db.put('kv', 'settings', { requirePrepay: true, headFont: 'Almarai', contact: 'س' });
-  createCore(db, { now: () => 1, id: () => 'z' }); assert.deepEqual(db.get('users', id).progress.sessions, { 1: 5, 7: 9 }); const s = core.settings(); assert.equal(s.requirePrepay, false); assert.equal(s.headFont, 'IBM Plex Sans Arabic'); assert.equal(s.contact, 'س');
+  const { core, db, id } = await make(), u = db.get('users', id); u.progress.sessions = { 1: 5, 3: 9 }; db.put('users', id, u); db.put('kv', 'v2', null); db.put('kv', 'v3', null); db.put('kv', 'settings', { requirePrepay: true, pace: true, headFont: 'Almarai', contact: 'س' });
+  createCore(db, { now: () => 1, id: () => 'z' }); assert.deepEqual(db.get('users', id).progress.sessions, { 1: 5, 7: 9 }); const s = core.settings(); assert.equal(s.requirePrepay, false); assert.equal(s.pace, false); assert.equal(s.headFont, 'IBM Plex Sans Arabic'); assert.equal(s.contact, 'س');
 });
 test('ملف Excel يبدأ بتوقيع ZIP', async () => { const b = new Uint8Array(await xlsx([{ name: 'أ', rows: [['س'], ['<&">'], [5]] }]).arrayBuffer()); assert.deepEqual([...b.slice(0, 4)], [80, 75, 3, 4]); });
 test('الكشيدة لا تغيّر الكلمة ولا تأتي بعد حرف لا يتصل', async () => {
