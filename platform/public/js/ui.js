@@ -12,7 +12,7 @@ export const icon = (n, c = '', k = 0) => raw(`<svg class="i ${c}" viewBox="0 0 
 export const solid = (n, c = '') => icon(n, c, 1), form = (id, c) => raw(A.form(id, c)), mark = c => raw(A.mark(c));
 // شكل الشعور إذا كان الاسم شعورًا، وإلا أيقونة خطية
 export const duo = (n, c = '') => A.FORMS.has(n) ? form(n, c) : icon(n, c);
-export const photo = (n, pos = '50% 50%', c = '') => html`<img class="photo ${c}" src="img/${n}.jpg" alt="" decoding="${c.includes('cover') ? 'sync' : 'async'}" style="object-position:${pos}">`;
+export const photo = (n, pos = '50% 50%', c = '') => html`<picture>${n === 'session' && html`<source media="(max-width:860px) and (orientation:portrait)" srcset="img/session-m.webp">`}<img class="photo ${c}" src="img/${n}.webp" alt="" decoding="${c.includes('cover') ? 'sync' : 'async'}" style="object-position:${pos}"></picture>`;
 
 export const fmtDate = t => new Date(t).toLocaleDateString('ar-IQ-u-nu-latn-ca-gregory', { day: 'numeric', month: 'long', year: 'numeric' });
 export const fmtShort = t => new Date(t).toLocaleDateString('ar-IQ-u-nu-latn-ca-gregory', { day: 'numeric', month: 'short' });

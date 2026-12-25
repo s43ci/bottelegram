@@ -26,7 +26,7 @@ const authBox = m => modal(html`<div class="auth">${photo('login', '72% 66%')}<d
 const codeBox = (email, ticket) => modal(html`<form class="center codebox" data-form="verify">${mark('lg')}<h2>أدخل الرمز</h2><p>أرسلناه إلى <b dir="ltr">${email}</b>. إذا لم تجده فابحث في الرسائل غير المرغوبة.</p><input type="hidden" name="ticket" value="${ticket}"><label class="sr" for="code">الرمز من 6 أرقام</label><input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" dir="ltr" placeholder="000000"><button class="btn big">تأكيد</button><button type="button" class="btn text" data-act="resend" data-v="${ticket}">أرسل رمزًا جديدًا</button></form>`);
 let seq = 0;
 function draw(top) {
-  if (!S.user) { stopTimer(); keepPhotos(app, () => app.innerHTML = landing()); kashida(app); new Image().src = 'img/login.jpg'; return; }
+  if (!S.user) { stopTimer(); keepPhotos(app, () => app.innerHTML = landing()); kashida(app); new Image().src = 'img/login.webp'; return; }
   const [n, a] = S.route, nav = staff() ? adminNav() : userNav, unread = (S.user.messages || []).filter(m => !m.read).length, wait = S.user.role === 'admin' ? (S.adm.users || []).filter(u => u.pay.status === 'pending').length : 0;
   const act = n === 'person' ? 'people' : ['ex', 'session'].includes(n) ? 'program' : n === 'scale' ? 'scales' : n, y = scrollY;
   const body = n === 'prefs' ? userView('prefs') : staff() ? adminView(n) : userView(n, a);
@@ -83,6 +83,12 @@ document.addEventListener('click', async ev => {
   } catch (e) { fail(e); }
 });
 document.addEventListener('submit', async ev => { const f = ev.target.closest('[data-form]'); if (!f) return; ev.preventDefault(); const b = f.querySelector('button:not([type=button])'); if (b.disabled) return; b.disabled = true; try { await forms[f.dataset.form](Object.fromEntries(new FormData(f))); } catch (e) { fail(e); } finally { b.disabled = false; } });
+// مربعات الكتابة تكبر مع النص. المتصفحات الحديثة تفعلها وحدها، وهذا للباقي
+if (!CSS.supports('field-sizing', 'content')) {
+  const fit = (t, len = t.value.length) => { if (!t.offsetParent) return; if (len < (t._n ?? 0)) { const y = scrollY; t.style.height = 'auto'; t.style.height = t.scrollHeight + 3 + 'px'; if (scrollY !== y) scrollTo(0, y); } else if (t.scrollHeight > t.clientHeight) t.style.height = t.scrollHeight + 3 + 'px'; t._n = len; };
+  document.addEventListener('input', ev => ev.target.matches('textarea') && fit(ev.target));
+  let q; new MutationObserver(() => { q ||= requestAnimationFrame(() => { q = 0; document.querySelectorAll('textarea').forEach(t => fit(t)); }); }).observe(document.body, { childList: true, subtree: true });
+}
 let pq; document.addEventListener('input', ev => {
   const t = ev.target, d = t.dataset;
   if (d.rate) setRate(t, +t.value); else if (d.tf) { const { tool, st } = currentTool(); st[d.tf] = t.value; if (tool.letter) refreshLetter(tool, st); savePriv(); } else if (d.draft) { S.priv.drafts['e' + S.route[1]][d.draft] = t.value; savePriv(); } else if (d.now) S.now[d.now] = t.value;

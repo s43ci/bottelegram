@@ -25,7 +25,7 @@ async function make() {
 }
 const reg = (core, email, name = 'سارة') => core.call('auth.register', { name, email, password: 'Sham-river7' }, null, '1');
 test('ربط Gmail: كلمة مرور خاطئة تُرفض ولا تُحفظ، ولا تخرج كلمة المرور أبدًا', async () => {
-  const { core, db, A } = await make(); await assert.rejects(core.call('admin.mail', { user: 'a@gmail.com', pass: 'b'.repeat(16) }, A), /رفض Gmail/); assert.equal(db.get('kv', 'mail'), null);
+  const { core, db, A } = await make(); await assert.rejects(core.call('admin.mail', { user: 'a@gmail.com', pass: 'b'.repeat(16) }, A), /رُفض الدخول/); assert.equal(db.get('kv', 'mail'), null);
   const r = await core.call('admin.mail', { user: 'a@gmail.com', pass: 'aaaa aaaa aaaa aaaa' }, A); assert.equal(r.mail.user, 'a@gmail.com'); assert.ok(!JSON.stringify([r, await core.call('admin.staff', {}, A), await core.call('public.info')]).includes('aaaaaaaa'));
 });
 test('لا حساب قبل الرمز الصحيح', async () => {
@@ -47,4 +47,11 @@ test('لا أحد يزرع كلمة مروره على بريد غيره', async 
   const evil = await core.call('auth.register', { name: 'x', email: 'v@gmail.com', password: 'evil-river9' }, null, '6'); tick(6e4); const mine = await reg(core, 'v@gmail.com'), c = code();
   await assert.rejects(core.call('auth.verify', { email: 'v@gmail.com', code: c }), /انتهت/); await assert.rejects(core.call('auth.verify', { ticket: evil.ticket, code: c }), /غير صحيح/);
   assert.ok((await core.call('auth.verify', { ticket: mine.ticket, code: c })).token); await core.call('auth.login', { username: 'v@gmail.com', password: 'Sham-river7' }); await assert.rejects(core.call('auth.login', { username: 'v@gmail.com', password: 'evil-river9' }), /غير صحيحة/);
+});
+test('خادم الإرسال حسب البريد، وHotmail يُرفض برسالة واضحة', async () => {
+  const seen = [], mail = makeMailer(async h => { seen.push(h); throw new Error('x'); }), m = { to: 'a@b.com', subject: 's', text: 't', html: 'h' };
+  for (const user of ['a@gmail.com', 'a@yahoo.com', 'a@yahoo.co.uk']) await assert.rejects(mail({ user, pass: 'p', name: 'n' }, m));
+  assert.deepEqual(seen, ['smtp.gmail.com', 'smtp.mail.yahoo.com', 'smtp.mail.yahoo.com']);
+  const { core, db, A } = await make(); await assert.rejects(core.call('admin.mail', { user: 'a@hotmail.com', pass: 'a'.repeat(16) }, A), /Hotmail/); assert.equal(db.get('kv', 'mail'), null);
+  assert.equal((await reg(core, 'sara@hotmail.com')).error, undefined);
 });

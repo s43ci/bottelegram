@@ -288,8 +288,8 @@ export function createCore(db, env) {
     'admin.delete': (p, a) => { const u = db.get('users', String(p.id)); if (!u || u.id === a.id) throw err('لا يمكن حذف هذا الحساب'); drop(u); log(a.name, `حذف حساب ${u.name}`); return { ok: true }; },
     'admin.mail': async (p, a) => {
       if (p.off) { db.del('kv', 'mail'); log(a.name, 'أوقف رمز التأكيد'); return self(a); } if (!env.mail) throw err('غير متاح في هذه النسخة');
-      const user = str(p.user, 120).toLowerCase(), pass = str(p.pass, 60).replace(/\s/g, ''); if (!/^[^\s<>@]+@[^\s<>@]+\.[a-z]{2,}$/.test(user)) throw err('اكتب بريد Gmail كاملًا'); if (pass.length !== 16) throw err('كلمة مرور التطبيق 16 حرفًا، وهي غير كلمة مرور Gmail');
-      try { await env.mail({ user, pass, name: settings().platformName }, { to: user, ...letter('123456', 'هذه رسالة تجربة. رمز التأكيد يعمل الآن.') }); } catch (e) { console.error('البريد:', e.message); throw err(e.smtp === 535 || e.smtp === 534 ? 'رفض Gmail الدخول. تأكد من البريد وكلمة مرور التطبيق' : 'تعذر الاتصال بـ Gmail. حاول بعد قليل', 502); }
+      const user = str(p.user, 120).toLowerCase(), pass = str(p.pass, 60).replace(/\s/g, ''); if (!/^[^\s<>@]+@[^\s<>@]+\.[a-z]{2,}$/.test(user)) throw err('اكتب البريد كاملًا'); if (/@(hotmail|outlook|live|msn)\./.test(user)) throw err('Hotmail وOutlook لا يسمحان بالإرسال بكلمة مرور تطبيق. استعمل Gmail أو Yahoo'); if (pass.length !== 16) throw err('كلمة مرور التطبيق 16 حرفًا، وهي غير كلمة مرور بريدك');
+      try { await env.mail({ user, pass, name: settings().platformName }, { to: user, ...letter('123456', 'هذه رسالة تجربة. رمز التأكيد يعمل الآن.') }); } catch (e) { console.error('البريد:', e.message); throw err(e.smtp === 535 || e.smtp === 534 ? 'رُفض الدخول إلى البريد. تأكد من البريد وكلمة مرور التطبيق' : 'تعذر الاتصال بخادم البريد. حاول بعد قليل', 502); }
       db.put('kv', 'mail', { user, pass }); log(a.name, 'فعّل رمز التأكيد'); return self(a);
     },
     'admin.settings': (p, a) => {
