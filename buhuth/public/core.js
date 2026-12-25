@@ -18,7 +18,8 @@ export function accounts(p) { const sh = shares(p); return p.students.map(s => {
 export const debt = p => accounts(p).reduce((a, x) => a + Math.max(0, x.left), 0);
 export const required = p => p.parts.flatMap((x, i) => x.req && x.pct < 100 ? [{ p, x, i }] : []);
 export const names = p => p.students.map(s => s.name).join('، ');
-export function setReq(x, on) { x.req = x.hot = on; if (on && x.pct === 100) x.pct = x.prev || 0; }
+// مطلوب الآن: hot. مطلوب لاحقًا: req وحدها
+export function setReq(x, on, now = true) { x.req = on; x.hot = on && now; if (on && x.pct === 100) x.pct = x.prev || 0; }
 export function setPct(x, v) { if (v === 100) { if (x.pct < 100) x.prev = x.pct; x.req = x.hot = false; } x.pct = v; }
 // تبسيط الحروف حتى يجد البحث الاسم مهما كُتب
 export const fold = s => s.toLowerCase().replace(/[\u064b-\u0652\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').trim();
