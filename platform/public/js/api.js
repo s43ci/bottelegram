@@ -12,7 +12,7 @@ export const store = {
 const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
 let core, token = store.get('demo:token');
 async function demoCore() {
-  const K = 'demo:db:v3'; let d; try { d = JSON.parse(store.get(K)); } catch { d = null; }
+  const K = 'demo:db:v4'; let d; try { d = JSON.parse(store.get(K)); } catch { d = null; }
   const fresh = !d; d ||= {};
   let t; const flush = () => { clearTimeout(t); t = 0; store.set(K, JSON.stringify(d)); }, save = () => { t ||= setTimeout(flush, 60); };
   addEventListener('pagehide', () => t && flush());
@@ -32,7 +32,7 @@ export async function call(action, payload = {}) {
   let r; try { r = await fetch('/api', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, payload }) }); } catch { throw Object.assign(new Error('لا يوجد اتصال بالخادم. تحقق من الإنترنت ثم حاول'), { code: 0 }); }
   const o = await r.json().catch(() => ({ error: 'رد غير مفهوم من الخادم' })); if (!r.ok) throw Object.assign(new Error(o.error), { code: r.status }); return o;
 }
-export function resetDemo() { ['demo:db:v3', 'demo:token'].forEach(store.del); try { Object.keys(localStorage).filter(k => k.startsWith('pv:')).forEach(k => localStorage.removeItem(k)); } catch { /* لا شيء */ } location.hash = ''; location.reload(); }
+export function resetDemo() { ['demo:db:v4', 'demo:token'].forEach(store.del); try { Object.keys(localStorage).filter(k => k.startsWith('pv:')).forEach(k => localStorage.removeItem(k)); } catch { /* لا شيء */ } location.hash = ''; location.reload(); }
 
 export async function saveFile(name, blob) {
   if (window.claude?.use) { const d = await window.claude.use('downloads'); if (!d) throw new Error('التنزيل غير متاح في هذا العرض'); return d.save({ filename: name, data: blob }); }

@@ -1,11 +1,11 @@
 // نواة المنصة: كل القواعد والصلاحيات هنا. تعمل نفسها على الخادم (SQLite) وفي النسخة التجريبية (المتصفح).
-import { EXERCISES, SCALES } from './content.js';
+import { EXERCISES, SCALES, DAYS } from './content.js';
 
 export const LEVEL = p => p < 25 ? 'low' : p < 60 ? 'mid' : 'high';
 export const DEFAULTS = {
   platformName: 'مشاعري', specialist: '', contact: '', emergency: '',
-  requirePrepay: true, price: 50000, currency: 'د.ع', accessDays: 70, payInfo: '',
-  headFont: 'Almarai', bodyFont: 'Almarai', announcement: '',
+  requirePrepay: false, pace: true, price: 50000, currency: 'د.ع', accessDays: 70, payInfo: '',
+  headFont: 'IBM Plex Sans Arabic', bodyFont: 'IBM Plex Sans Arabic', announcement: '',
 };
 const DAY = 864e5;
 const err = (msg, code = 400) => Object.assign(new Error(msg), { public: true, code });
@@ -20,9 +20,28 @@ export function prePost(progress, id) {
   const r = progress.scales?.[id] || [];
   return r.length ? { pre: r[0], post: r.length > 1 ? r.at(-1) : null, n: r.length } : null;
 }
-export function currentWeek(p, now = Date.now()) { return p.startedAt ? Math.min(8, Math.floor((now - p.startedAt) / (7 * DAY)) + 1) : 1; }
+// —— الرحلة: 24 يومًا علاجيًا، في كل يوم جلسة ثم تمارينها ——
+const fmts = {}; const fmtOf = tz => fmts[tz] ||= new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' });
+export const dayKey = (t, tz = 'Asia/Baghdad') => { const [y, m, d] = fmtOf(tz).format(t).split('-').map(Number); return Date.UTC(y, m - 1, d) / DAY; };
+export const weekday = k => (k + 4) % 7; // 0 = الأحد
+export const PLAN_DAYS = [0, 2, 4];
+export function journey(p, plan, now = Date.now(), pace = true) {
+  const days = DAYS.map(d => {
+    const at = [p.sessions?.[d.n], ...d.ex.map(e => p.exercises?.[e.id]?.at)], done = at.every(Boolean);
+    return { ...d, sess: !!at[0], done, at: done ? Math.max(...at) : null };
+  });
+  const cur = days.find(d => !d.done) || null, prev = cur && days[cur.n - 2], pick = plan?.days?.length ? plan.days : PLAN_DAYS; let opens = null;
+  if (prev && pace && !cur.sess) { opens = dayKey(prev.at, plan?.tz) + 1; while (!pick.includes(weekday(opens))) opens++; }
+  return { days, cur, open: !!cur && (opens === null || dayKey(now, plan?.tz) >= opens), opens, done: days.filter(d => d.done).length };
+}
+export const currentWeek = p => journey(p).cur?.week || 8;
+export const canExercise = (p, j, id) => { if (p.exercises?.[id]) return true; const d = j.cur; if (!d || !j.open || !d.sess) return false; const next = d.ex.find(e => !p.exercises?.[e.id]); return next?.id === id; };
+export const stageOf = (p, plan) => !p.scales?.reg?.length ? 'new' : !plan ? 'plan' : journey(p).cur ? 'active' : 'done';
+// إعادة اختبار تنظيم المشاعر: بعد الأسبوع الرابع، وبعد الختام
+export function retest(p) { const j = journey(p), last = p.scales?.reg?.at(-1)?.at || 0; for (const [n, k] of [[24, 'end'], [12, 'mid']]) if (j.days[n - 1].done) return last < j.days[n - 1].at ? k : null; return null; }
 export function report(progress) {
   const done = EXERCISES.filter(e => progress.exercises?.[e.id]);
+  const sess = DAYS.filter(d => progress.sessions?.[d.n]).length;
   const drops = done.map(e => progress.exercises[e.id].pre - progress.exercises[e.id].post);
   const avgDrop = drops.length ? drops.reduce((a, b) => a + b, 0) / drops.length : 0;
   const elevated = SCALES.filter(s => !s.positive).map(s => ({ s, r: prePost(progress, s.id) })).filter(x => x.r && x.r.pre.pct >= 25);
@@ -30,14 +49,14 @@ export function report(progress) {
   const recovered = x => x.r.post && (x.r.post.pct < 25 || (x.r.pre.pct - x.r.post.pct) / x.r.pre.pct >= .4);
   const measured = SCALES.some(s => prePost(progress, s.id)?.post);
   const criteria = [
-    { ok: done.length >= 18, text: 'إنجاز 18 تمرينًا على الأقل', now: `${done.length} من 24` },
+    { ok: done.length >= 24, text: 'إنجاز 24 تمرينًا على الأقل', now: `${done.length} من ${EXERCISES.length}` },
     { ok: measured && elevated.every(recovered), text: 'نزول كل مقياس كان مرتفعًا إلى أقل من 25%، أو انخفاضه 40% فأكثر عن البداية',
       now: elevated.length ? `${elevated.filter(recovered).length} من ${elevated.length} مقاييس` : measured ? 'لا مقاييس مرتفعة' : 'يحتاج قياسًا بعديًا' },
     { ok: drops.length > 0 && avgDrop >= 2, text: 'متوسط هبوط شدة الانفعال بعد التمرين نقطتان فأكثر', now: drops.length ? `${avgDrop.toFixed(1)} نقطة` : 'لا بيانات بعد' },
   ];
   const improving = retested.some(x => (x.r.pre.pct - x.r.post.pct) / x.r.pre.pct >= .15) || (done.length >= 6 && avgDrop >= 1);
   const verdict = criteria.every(c => c.ok) ? 'recovery' : improving ? 'partial' : 'start';
-  return { done: done.length, adherence: Math.round(done.length / 24 * 100), avgDrop, criteria, verdict, elevated: elevated.map(x => x.s.id) };
+  return { done: done.length, sess, adherence: Math.round((done.length + sess) / (EXERCISES.length + DAYS.length) * 100), avgDrop, criteria, verdict, elevated: elevated.map(x => x.s.id) };
 }
 export const VERDICT = { recovery: 'مؤشرات تعافٍ', partial: 'تحسّن جزئي', start: 'في بداية الطريق' };
 
@@ -51,10 +70,15 @@ export function createCore(db, env) {
   // فهرس الأسماء: الدخول يقرأ صفًا واحدًا، لا كل الحسابات
   if (!db.get('kv', 'named')) { db.all('users').forEach(u => db.put('names', u.username, { id: u.id })); db.put('kv', 'named', { at: now() }); }
   const byName = n => { const r = n && db.get('names', n), u = r && db.get('users', r.id); return u?.username === n ? u : undefined; };
+  // انتقال مرة واحدة: المنصة مجانية، والهوية الجديدة، والجلسات صارت 24 بدل 8
+  if (!db.get('kv', 'v2')) {
+    const o = db.get('kv', 'settings'); if (o) db.put('kv', 'settings', { ...o, requirePrepay: false, headFont: DEFAULTS.headFont, bodyFont: DEFAULTS.bodyFont });
+    db.all('users').forEach(u => { if (u.progress && Object.keys(u.progress.sessions || {}).length) { u.progress.sessions = Object.fromEntries(Object.entries(u.progress.sessions).map(([w, at]) => [(w - 1) * 3 + 1, at])); db.put('users', u.id, u); } }); db.put('kv', 'v2', { at: now() });
+  }
   const drop = u => { endSessions(u.id); dropSubs(u.id); db.del('names', u.username); db.del('users', u.id); };
   const active = u => !settings().requirePrepay || (u.pay?.status === 'active' && (!u.pay.until || u.pay.until > now()));
   const payState = u => u.pay?.status === 'active' && u.pay.until && u.pay.until <= now() ? 'expired' : (u.pay?.status || 'none');
-  const self = u => ({ id: u.id, name: u.name, username: u.username, role: u.role, createdAt: u.createdAt, progress: u.progress, share: !!u.share, active: active(u),
+  const self = u => ({ id: u.id, name: u.name, username: u.username, role: u.role, createdAt: u.createdAt, progress: u.progress, plan: u.plan || null, stage: stageOf(u.progress, u.plan), asked: !!u.asked, share: !!u.share, active: active(u),
     pay: { ...u.pay, status: payState(u) }, diagnosis: u.clinic?.show ? u.clinic.diagnosis : null, messages: (u.messages || []).slice(-30), mustChange: !!u.mustChange, remind: u.remind || { on: false, at: '19:00' }, devices: env.push ? subsOf(u.id).length : 0, ...(u.role === 'admin' ? { mail: { can: !!env.mail, user: db.get('kv', 'mail')?.user || '' } } : {}) });
   // —— الإشعارات: كل إشعار يدخل طابورًا محفوظًا، ويُعاد إرساله حتى يصل أو يمر يوم ——
   const subsOf = uid => db.all('subs').filter(s => s.uid === uid), dropSubs = uid => subsOf(uid).forEach(s => db.del('subs', s.id));
@@ -83,18 +107,19 @@ export function createCore(db, env) {
       const u = db.get('users', id), r = u?.remind; if (!r?.on) continue;
       const t = local(now(), r.tz), [h, m] = r.at.split(':'), late = t.min - (+h * 60 + +m); if (r.last === t.day || late < 0 || late > 180) continue;
       u.remind = { ...r, last: t.day }; save(u);
-      const ex = Object.values(u.progress.exercises); if (ex.some(e => local(e.lastAt || e.at, r.tz).day === t.day)) continue;
-      notify([u.id], active(u) && ex.length < EXERCISES.length ? { title: 'خطوتك اليوم بانتظارك', body: 'دقائق قليلة تكفي. افتح تمرينك التالي.', url: '#program', tag: 'daily' } : { title: 'كيف يومك؟', body: 'خذ دقيقة وسجّل شعورك.', url: '#now', tag: 'daily' });
+      const did = [...Object.values(u.progress.exercises).map(e => e.lastAt || e.at), ...Object.values(u.progress.sessions)]; if (did.some(x => local(x, r.tz).day === t.day)) continue;
+      const st = stageOf(u.progress, u.plan);
+      notify([u.id], st === 'new' || st === 'plan' ? { title: 'خطوتك الأولى بانتظارك', body: 'دقائق قليلة وتبدأ رحلتك.', url: '#start', tag: 'daily' } : active(u) && journey(u.progress, u.plan, now(), settings().pace).open ? { title: 'خطوتك اليوم بانتظارك', body: 'دقائق قليلة تكفي. افتح خطة اليوم.', url: '#home', tag: 'daily' } : { title: 'كيف يومك؟', body: 'خذ دقيقة وسجّل شعورك.', url: '#now', tag: 'daily' });
     }
     await flush();
   };
   // ما يراه المختص: لا شيء سريري من دون موافقة المشارك
   const forStaff = (u, role, full) => {
-    const o = { id: u.id, name: u.name, username: u.username, mailOk: u.mailOk, createdAt: u.createdAt, lastSeen: u.lastSeen, share: !!u.share, sample: !!u.sample };
+    const o = { id: u.id, name: u.name, username: u.username, mailOk: u.mailOk, createdAt: u.createdAt, lastSeen: u.lastSeen, share: !!u.share, sample: !!u.sample, stage: stageOf(u.progress, u.plan) };
     if (role === 'admin') o.pay = { ...u.pay, status: payState(u) }; else o.pay = { status: payState(u) };
     if (u.share) {
       const r = report(u.progress);
-      Object.assign(o, { progress: u.progress, week: currentWeek(u.progress, now()), done: r.done, avgDrop: r.avgDrop, verdict: r.verdict, risk: u.progress.risk || null });
+      Object.assign(o, { progress: u.progress, plan: u.plan || null, week: currentWeek(u.progress), done: r.done, sess: r.sess, days: journey(u.progress).done, retest: retest(u.progress), avgDrop: r.avgDrop, verdict: r.verdict, risk: u.progress.risk || null });
       if (full) o.caseData = u.caseData || null;
     }
     if (full) { o.clinic = u.clinic || { diagnosis: '', notes: '', show: false }; o.messages = u.messages || []; }
@@ -128,7 +153,7 @@ export function createCore(db, env) {
   const count = (k, ms) => { const f = db.get('limits', k); return f && now() - f.at < ms ? f : { n: 0, at: now() }; };
   const hit = (k, ms) => { const f = count(k, ms); db.put('limits', k, { n: f.n + 1, at: f.at, end: f.at + ms }); return f.n + 1; };
   const limit = (k, n, ms, msg = 'محاولات كثيرة. انتظر قليلًا ثم حاول') => { if (count(k, ms).n >= n) throw err(msg, 429); hit(k, ms); };
-  const letter = (code, note) => ({ subject: code ? `رمز التأكيد ${code}` : 'محاولة تسجيل ببريدك', text: `${code ? `رمزك: ${code}\n` : ''}${note}`, html: `<div dir="rtl" style="font-family:Tahoma,Arial,sans-serif;max-width:420px;margin:auto;padding:24px;color:#1d2440;text-align:center"><h2 style="margin:0 0 12px">${settings().platformName.replace(/[<>&"]/g, '')}</h2>${code ? `<p style="font-size:34px;letter-spacing:8px;font-weight:bold;background:#e8f0ff;color:#2563eb;border-radius:14px;padding:16px;margin:16px 0" dir="ltr">${code}</p>` : ''}<p style="color:#5a6482;line-height:1.7">${note}</p></div>` });
+  const letter = (code, note) => ({ subject: code ? `رمز التأكيد ${code}` : 'محاولة تسجيل ببريدك', text: `${code ? `رمزك: ${code}\n` : ''}${note}`, html: `<div dir="rtl" style="font-family:Tahoma,Arial,sans-serif;max-width:420px;margin:auto;padding:24px;color:#12241d;text-align:center"><h2 style="margin:0 0 12px">${settings().platformName.replace(/[<>&"]/g, '')}</h2>${code ? `<p style="font-size:34px;letter-spacing:8px;font-weight:bold;background:#eef2ea;color:#14382d;border-radius:14px;padding:16px;margin:16px 0" dir="ltr">${code}</p>` : ''}<p style="color:#5d7067;line-height:1.7">${note}</p></div>` });
   const post = async (to, m) => { const c = db.get('kv', 'mail'); try { await env.mail({ ...c, name: settings().platformName }, { to, ...m }); } catch (e) { console.error('البريد:', e.message); throw err(e.smtp >= 550 && e.smtp <= 553 ? 'هذا البريد لا يستقبل الرسائل. تأكد من كتابته' : 'تعذر إرسال الرمز الآن. حاول بعد قليل', 502); } };
   const sendCode = async s => {
     const h = await env.digest(s.email); limit('gap|' + h, 1, 45e3, 'أرسلنا رمزًا قبل لحظات. انتظر دقيقة ثم حاول'); limit('codes|' + h, 5, 36e5, 'طلبت رموزًا كثيرة. حاول بعد ساعة'); limit('mails', 400, DAY, 'التسجيل مزدحم الآن. حاول لاحقًا');
@@ -139,7 +164,7 @@ export function createCore(db, env) {
   const session = async u => { const token = env.token(); db.put('sessions', await env.digest(token), { uid: u.id, exp: now() + (u.role === 'user' ? 30 : 7) * DAY }); return token; };
   const endSessions = (uid, except) => db.allEntries('sessions').forEach(([k, s]) => { if (s.uid === uid && k !== except) db.del('sessions', k); });
   const save = u => db.put('users', u.id, u);
-  const touch = (id, map) => { const v = db.get('users', String(id)); if (!v || v.role !== 'user') throw err('المشارك غير موجود', 404); return v; };
+  const touch = (id, map) => { const v = db.get('users', String(id)); if (!v || v.role !== 'user') throw err('الحالة غير موجودة', 404); return v; };
   const addMsg = (u, text, from) => { u.messages = [...(u.messages || []), { id: env.id(), text, from, at: now(), read: false }].slice(-60); };
   const grant = (u, days, amount, method, ref) => {
     const base = u.pay?.status === 'active' && u.pay.until > now() ? u.pay.until : now();
@@ -173,6 +198,7 @@ export function createCore(db, env) {
       db.del('limits', key); u.lastSeen = now(); save(u); if (u.role !== 'user') log(u.name, 'سجّل الدخول'); return { token: await session(u), user: self(u) };
     },
   };
+  const way = u => { if (stageOf(u.progress, u.plan) === 'new' || !u.plan) throw err('ابدأ باختبار تنظيم المشاعر ثم اختر أيامك', 409); return journey(u.progress, u.plan, now(), settings().pace); };
   const me = {
     'me.pushOn': async (p, u) => {
       if (!env.push) throw err('الإشعارات غير متاحة في هذه النسخة');
@@ -196,20 +222,28 @@ export function createCore(db, env) {
       (u.progress.scales[s.id] ||= []).push({ pct, at });
       if (u.progress.scales[s.id].length > 40) u.progress.scales[s.id].splice(1, 1);
       if (s.riskItem !== undefined) u.progress.risk = a[s.riskItem] >= 2 ? { at } : null;
-      u.progress.startedAt ||= at; save(u); if (u.share && u.progress.risk?.at === at) notify(team(['admin', 'therapist']), { title: 'مشارك يحتاج انتباهك', body: 'ظهر تنبيه جديد. افتح لوحة الإدارة.', url: '#overview' });
+      u.progress.startedAt ||= at; save(u); if (u.share && u.progress.risk?.at === at) notify(team(['admin', 'therapist']), { title: 'حالة تحتاج انتباهك', body: 'ظهر تنبيه جديد. افتح لوحة الإدارة.', url: '#overview' });
       return { user: self(u), pct, risk: s.riskItem !== undefined && a[s.riskItem] >= 2 };
     },
     'me.exercise': (p, u) => {
       if (!active(u)) throw err('البرنامج يفتح بعد تفعيل الاشتراك', 402);
       const i = EXERCISES.findIndex(e => e.id === p.id); if (i < 0) throw err('تمرين غير معروف');
-      if (i > 0 && !u.progress.exercises[EXERCISES[i - 1].id]) throw err(`أنجز «${EXERCISES[i - 1].name}» أولًا`, 409);
+      if (!canExercise(u.progress, way(u), p.id)) throw err('أكمل جلسة اليوم وما قبله أولًا', 409);
       const pre = int(p.pre, 0, 10), post = int(p.post, 0, 10), old = u.progress.exercises[p.id], at = now();
       u.progress.exercises[p.id] = { pre, post, at: old?.at || at, lastAt: at, times: (old?.times || 0) + 1 };
       u.progress.startedAt ||= at; save(u); return self(u);
     },
-    'me.session': (p, u) => { u.progress.sessions[int(p.week, 1, 8)] = now(); save(u); return self(u); },
+    'me.session': (p, u) => {
+      const n = int(p.n, 1, DAYS.length); if (!active(u)) throw err('البرنامج يفتح بعد تفعيل الاشتراك', 402); if (u.progress.sessions[n]) return self(u);
+      const j = way(u); if (j.cur?.n !== n) throw err('أكمل اليوم السابق أولًا', 409); if (!j.open) throw err('تفتح هذه الجلسة في يومك العلاجي القادم', 409);
+      u.progress.sessions[n] = now(); save(u); return self(u);
+    },
+    'me.plan': (p, u) => {
+      if (!u.progress.scales.reg?.length) throw err('ابدأ باختبار تنظيم المشاعر أولًا', 409); const d = Array.isArray(p.days) ? [...new Set(p.days.map(x => int(x, 0, 6)))].sort() : []; if (d.length !== 3) throw err('اختر ثلاثة أيام في الأسبوع');
+      const first = !u.plan; u.plan = { days: d, tz: zone(p.tz), at: u.plan?.at || now() }; save(u); if (first) { log(u.name, 'بدأ رحلة العلاج', 1); notify(team(['admin', 'therapist']), { title: 'حالة جديدة', body: 'أكملت الاختبار وبدأت الرحلة.', url: '#people' }); } return self(u);
+    },
     'me.daily': (p, u) => { const d = int(p.day, 1, 56); if (p.on) u.progress.daily[d] = now(); else delete u.progress.daily[d]; save(u); return self(u); },
-    'me.share': (p, u) => { u.share = !!p.on; u.caseData = p.on ? cleanCase(p.caseData) : null; save(u); log(u.name, p.on ? 'وافق على مشاركة الملخص' : 'أوقف المشاركة', 1); return self(u); },
+    'me.share': (p, u) => { u.share = !!p.on; u.asked = true; u.caseData = p.on ? cleanCase(p.caseData) : null; save(u); log(u.name, p.on ? 'وافق على مشاركة الملخص' : 'أوقف المشاركة', 1); return self(u); },
     'me.case': (p, u) => { if (!u.share) throw err('المشاركة غير مفعّلة'); u.caseData = cleanCase(p.caseData); save(u); return self(u); },
     'me.payRequest': (p, u) => { if (active(u)) throw err('اشتراكك مفعّل'); const again = u.pay?.status === 'pending'; u.pay = { ...u.pay, status: 'pending', method: str(p.method, 60), ref: str(p.ref, 80), requestedAt: again ? u.pay.requestedAt : now(), rejected: null }; save(u); if (!again) { log(u.name, 'أرسل طلب تفعيل', 1); if (count('ask|' + u.id, DAY).n < 3 && hit('ask|' + u.id, DAY)) notify(team(['admin']), { title: 'طلب تفعيل جديد', body: 'اقبله بضغطة من صفحة الدفع.', url: '#finance' }); } return self(u); },
     'me.payCancel': (p, u) => { if (u.pay?.status !== 'pending') throw err('لا يوجد طلب معلّق'); u.pay = { ...u.pay, status: 'none' }; save(u); log(u.name, 'ألغى طلب التفعيل', 1); return self(u); },
@@ -262,7 +296,7 @@ export function createCore(db, env) {
       const s = settings(), o = { ...s };
       for (const k of ['platformName', 'specialist', 'contact', 'emergency', 'currency', 'headFont', 'bodyFont']) if (k in p) o[k] = str(p[k], 120);
       for (const k of ['payInfo', 'announcement']) if (k in p) o[k] = str(p[k], 1000);
-      if ('requirePrepay' in p) o.requirePrepay = !!p.requirePrepay; if ('price' in p) o.price = num(p.price, 0, 1e9); if ('accessDays' in p) o.accessDays = num(p.accessDays, 1, 730);
+      if ('requirePrepay' in p) o.requirePrepay = !!p.requirePrepay; if ('pace' in p) o.pace = !!p.pace; if ('price' in p) o.price = num(p.price, 0, 1e9); if ('accessDays' in p) o.accessDays = num(p.accessDays, 1, 730);
       if (!o.platformName) throw err('اسم المنصة مطلوب'); db.put('kv', 'settings', o); log(a.name, 'حدّث الإعدادات'); return o;
     },
     'admin.content': (p, a) => {

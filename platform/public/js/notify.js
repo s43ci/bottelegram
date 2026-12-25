@@ -1,5 +1,5 @@
 // التثبيت كتطبيق وإشعارات الجهاز
-import { html, duo, icon, field, sun, toggle, toast, modal, closeModal, $ } from './ui.js';
+import { html, duo, icon, field, mark, toggle, toast, modal, closeModal, $ } from './ui.js';
 import { S, api } from './state.js';
 import { DEMO, store } from './api.js';
 const ua = navigator.userAgent, IOS = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1), DROID = /Android/.test(ua);
@@ -42,28 +42,28 @@ const MSG = {
 };
 export function notifyPanel() {
   const st = N.state, on = st === 'on', r = S.user.remind, user = S.user.role === 'user';
-  return html`<section class="panel" id="npanel"><div class="row between"><h2>الإشعارات</h2>${on && html`<span class="tag low">تعمل</span>`}</div>${toggle('pushsw', on, on ? 'مفعّلة على هذا الجهاز' : 'موقوفة على هذا الجهاز', user ? 'رسائل المختص والتذكير اليومي، حتى والمنصة مغلقة.' : 'طلبات التفعيل والتنبيهات، حتى والمنصة مغلقة.')}
-${on ? html`${user && html`<div class="remind">${toggle('remind', r.on, 'تذكير يومي', 'لا يصلك إذا أنجزت تمرين اليوم.')}${r.on && field('rat', 'وقت التذكير', r.at, { type: 'time' })}</div>`}<button class="btn ghost" data-act="pushtest">${icon('bell')} جرّب إشعارًا</button>`
+  return html`<section class="panel" id="npanel"><div class="row between"><h2>الإشعارات</h2>${on && html`<span class="tag low">تعمل</span>`}</div>${toggle('pushsw', on, on ? 'مفعّلة على هذا الجهاز' : 'موقوفة على هذا الجهاز', user ? 'رسائل المختص والتذكير اليومي، حتى والمنصة مغلقة.' : 'الحالات الجديدة والتنبيهات، حتى والمنصة مغلقة.')}
+${on ? html`${user && html`<div class="remind">${toggle('remind', r.on, 'تذكير يومي', 'لا يصلك إذا أنجزت خطوة اليوم.')}${r.on && field('rat', 'وقت التذكير', r.at, { type: 'time' })}</div>`}<button class="btn ghost" data-act="pushtest">${icon('bell')} جرّب إشعارًا</button>`
     : st === 'ios' ? html`<p>على iPhone تعمل الإشعارات بعد إضافة المنصة إلى الشاشة الرئيسية:</p>${iosSteps}` : MSG[st] && html`<p class="muted">${MSG[st]}</p>`}</section>
 ${INSTALL() && !IOS && prompt && html`<section class="panel"><h2>التطبيق</h2><p>ثبّت المنصة على هذا الجهاز لتفتحها من أيقونتها بلا متصفح.</p><button class="btn" data-act="install">${icon('down')} ثبّت التطبيق</button></section>`}`;
 }
 // شريط ثابت في الرئيسية: يبقى حتى تُفعّل الإشعارات، ولا يختفي إلا إذا أوقفها صاحبها من الإعدادات
 export function notifyBar() {
   const st = N.state; if (['on', 'load', 'none', 'insecure'].includes(st) || store.get(offKey()) === '1') return '';
-  const t = { ios: ['فعّل الإشعارات على iPhone', 'أضف المنصة إلى شاشتك أولًا، خطوتان فقط.', 'أرني'], inapp: ['الإشعارات لا تعمل هنا', 'افتح المنصة في Chrome لتفعيلها.', 'كيف؟'], denied: ['الإشعارات محظورة', 'اسمح بها من إعدادات الموقع لتصلك الرسائل.', 'كيف؟'] }[st] || ['فعّل الإشعارات', S.user.role === 'user' ? 'لتصلك رسائل المختص وتذكير تمرينك.' : 'ليصلك كل طلب تفعيل فورًا.', 'فعّل'];
+  const t = { ios: ['فعّل الإشعارات على iPhone', 'أضف المنصة إلى شاشتك أولًا، خطوتان فقط.', 'أرني'], inapp: ['الإشعارات لا تعمل هنا', 'افتح المنصة في Chrome لتفعيلها.', 'كيف؟'], denied: ['الإشعارات محظورة', 'اسمح بها من إعدادات الموقع لتصلك الرسائل.', 'كيف؟'] }[st] || ['فعّل الإشعارات', S.user.role === 'user' ? 'لتصلك رسائل المختص وتذكير جلستك.' : 'ليصلك خبر كل حالة جديدة وكل تنبيه.', 'فعّل'];
   return html`<section class="nbar">${duo('bell')}<p><b>${t[0]}</b>${t[1]}</p>${['off', 'demo'].includes(st) ? html`<button class="btn sm" data-act="pushon">${t[2]}</button>` : html`<a class="btn sm" href="#prefs">${t[2]}</a>`}</section>`;
 }
 const snooze = k => store.set('later:' + k, String(Date.now())), due = k => Date.now() - Number(store.get('later:' + k) || 0) > 3 * 864e5;
-const sheet = (face, h, body, btn, k) => modal(html`<div class="center ask1">${sun(face, 'hey')}<h2>${h}</h2>${body}${btn}<button class="btn text" data-act="later" data-k="${k}">لاحقًا</button></div>`);
+const sheet = (h, body, btn, k) => modal(html`<div class="center ask1">${mark('lg')}<h2>${h}</h2>${body}${btn}<button class="btn text" data-act="later" data-k="${k}">لاحقًا</button></div>`);
 // يظهر وحده بعد الدخول: التثبيت أولًا ثم الإشعارات
 export function nudge() {
   if (DEMO || !S.user || $('#dlg').open || document.querySelector('.focusing')) return;
   if (INSTALL() && due('install')) {
-    if (prompt) return sheet('wave', DROID ? 'ثبّتها على هاتفك' : 'ثبّتها على جهازك', html`<p>تفتح بلمسة واحدة من الشاشة الرئيسية، مثل أي تطبيق.</p>`, html`<button class="btn big" data-act="install">ثبّت التطبيق</button>`, 'install');
-    if (IOS) return sheet('wave', 'أضفها إلى شاشتك', iosSteps, html`<button class="btn big" data-act="later" data-k="install">فهمت</button>`, 'install');
-    if (INAPP) return sheet('think', 'افتحها في Chrome', html`<p>${MSG.inapp}</p>`, html`<button class="btn big" data-act="later" data-k="install">فهمت</button>`, 'install');
+    if (prompt) return sheet(DROID ? 'ثبّتها على هاتفك' : 'ثبّتها على جهازك', html`<p>تفتح بلمسة واحدة من الشاشة الرئيسية، مثل أي تطبيق.</p>`, html`<button class="btn big" data-act="install">ثبّت التطبيق</button>`, 'install');
+    if (IOS) return sheet('أضفها إلى شاشتك', iosSteps, html`<button class="btn big" data-act="later" data-k="install">فهمت</button>`, 'install');
+    if (INAPP) return sheet('افتحها في Chrome', html`<p>${MSG.inapp}</p>`, html`<button class="btn big" data-act="later" data-k="install">فهمت</button>`, 'install');
   }
-  if (N.state === 'off' && store.get(offKey()) !== '1' && due('push')) sheet('happy', 'نذكّرك كل يوم؟', html`<p>${S.user.role === 'user' ? 'تذكير واحد بوقت تختاره، ورسائل المختص عندما تصل. النص عام ولا يكشف شيئًا على شاشة القفل.' : 'يصلك كل طلب تفعيل وكل تنبيه عن مشارك فورًا.'}</p>`, html`<button class="btn big" data-act="pushon">فعّل الإشعارات</button>`, 'push');
+  if (N.state === 'off' && store.get(offKey()) !== '1' && due('push')) sheet('نذكّرك بجلستك؟', html`<p>${S.user.role === 'user' ? 'تذكير واحد بوقت تختاره، ورسائل المختص عندما تصل. النص عام ولا يكشف شيئًا على شاشة القفل.' : 'يصلك خبر كل حالة جديدة وكل تنبيه فورًا.'}</p>`, html`<button class="btn big" data-act="pushon">فعّل الإشعارات</button>`, 'push');
 }
 export const notifyActs = render => ({
   async install() { if (!prompt) return; const p = prompt; prompt = null; closeModal(); await p.prompt(); const c = await p.userChoice; if (c.outcome !== 'accepted') snooze('install'); render(); setTimeout(nudge, 900); },

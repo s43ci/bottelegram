@@ -1,24 +1,26 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createCore, report } from '../public/js/core.js';
-import { EXERCISES, SCALES } from '../public/js/content.js';
+import { createCore, report, journey } from '../public/js/core.js';
+import { EXERCISES, SCALES, SESSIONS, DAYS, DAILY, THERAPIES } from '../public/js/content.js';
 import { xlsx } from '../public/js/xlsx.js';
 const DAY = 864e5;
-async function make() {
+async function make(free) {
   const d = {}, c = n => d[n] ||= {}, cp = v => v == null ? null : structuredClone(v); let n = 0, t = Date.UTC(2026, 0, 1);
   const db = { get: (a, i) => cp(c(a)[i]), put: (a, i, v) => { c(a)[i] = cp(v); }, del: (a, i) => { delete c(a)[i]; }, all: a => Object.values(c(a)).map(cp), allEntries: a => Object.entries(c(a)).map(([k, v]) => [k, cp(v)]) };
   const env = { now: () => t, id: () => 'i' + ++n, token: () => 't' + ++n, digest: async x => 'd' + x, code: () => 'CODE' + ++n + 'XYZ', hash: async p => 'h' + p, verify: async (p, h) => h === 'h' + p };
-  const core = createCore(db, env); await core.newUser('المدير', 'admin', 'Sham-river7', 'admin'); await core.newUser('مختص', 'doc', 'Sham-river7', 'therapist');
+  if (!free) db.put('kv', 'v2', {}), db.put('kv', 'settings', { requirePrepay: true, pace: false }); const core = createCore(db, env); await core.newUser('المدير', 'admin', 'Sham-river7', 'admin'); await core.newUser('مختص', 'doc', 'Sham-river7', 'therapist');
   const A = (await core.call('auth.login', { username: 'admin', password: 'Sham-river7' })).token, T = (await core.call('auth.login', { username: 'doc', password: 'Sham-river7' })).token, r = await core.call('auth.register', { name: 'سارة', email: 'sara@gmail.com', password: 'Sham-river7' });
   return { core, db, A, T, U: r.token, id: r.user.id, tick: x => { t += x; } };
 }
+const ready = async (core, U) => { await core.call('me.scale', { id: 'reg', answers: [3, 3, 3, 3, 3, 3] }, U); await core.call('me.plan', { days: [0, 2, 4], tz: 'Asia/Baghdad' }, U); };
 const no = (p, re) => assert.rejects(p, e => e.public && re.test(e.message));
 test('القفل المتتابع والدفع المسبق', async () => {
   const { core, A, U, id, tick } = await make(), [a, b] = EXERCISES;
   await no(core.call('me.exercise', { id: a.id, pre: 5, post: 3 }, U), /تفعيل/);
   await core.call('admin.activate', { id, days: 70, amount: 100 }, A);
-  await no(core.call('me.exercise', { id: b.id, pre: 5, post: 3 }, U), /أولًا/);
-  await core.call('me.exercise', { id: a.id, pre: 5, post: 3 }, U); await core.call('me.exercise', { id: b.id, pre: 5, post: 3 }, U);
+  await no(core.call('me.exercise', { id: a.id, pre: 5, post: 3 }, U), /الاختبار|باختبار/); await no(core.call('me.plan', { days: [0, 2, 4] }, U), /باختبار/); await ready(core, U);
+  await no(core.call('me.exercise', { id: a.id, pre: 5, post: 3 }, U), /أولًا/); await core.call('me.session', { n: 1 }, U); await no(core.call('me.exercise', { id: b.id, pre: 5, post: 3 }, U), /أولًا/);
+  await core.call('me.exercise', { id: a.id, pre: 5, post: 3 }, U); await no(core.call('me.session', { n: 3 }, U), /السابق/); await core.call('me.session', { n: 2 }, U); await core.call('me.exercise', { id: b.id, pre: 5, post: 3 }, U);
   await no(core.call('me.exercise', { id: a.id, pre: 11, post: 3 }, U), /صالحة/);
   assert.equal((await core.call('admin.finance', {}, A)).payments.length, 1);
   tick(29 * DAY); const u2 = (await core.call('auth.login', { username: 'sara@gmail.com', password: 'Sham-river7' })).token; tick(42 * DAY); const u3 = (await core.call('auth.login', { username: 'sara@gmail.com', password: 'Sham-river7' })).token;
@@ -48,10 +50,32 @@ test('قفل الدخول بعد محاولات خاطئة وإغلاق الجل
 });
 test('معايير التعافي', () => {
   const mk = (n, drop, sc) => ({ scales: sc, exercises: Object.fromEntries(EXERCISES.slice(0, n).map(e => [e.id, { pre: 8, post: 8 - drop }])) }), s = (...p) => p.map(pct => ({ pct, at: 1 }));
-  assert.equal(report(mk(18, 2, { anx: s(60, 36) })).verdict, 'recovery'); assert.equal(report(mk(18, 2, { anx: s(60, 37) })).verdict, 'partial'); assert.equal(report(mk(17, 2, { anx: s(60, 20) })).verdict, 'partial'); assert.equal(report(mk(18, 1, { anx: s(60, 20) })).verdict, 'partial');
-  assert.equal(report(mk(18, 2, { anx: s(60) })).verdict, 'partial'); assert.equal(report(mk(24, 3, {})).verdict, 'partial'); assert.equal(report(mk(0, 0, {})).verdict, 'start'); assert.equal(report(mk(18, 2, { anx: s(26, 24), ang: s(70, 60) })).verdict, 'partial');
+  assert.equal(report(mk(24, 2, { anx: s(60, 36) })).verdict, 'recovery'); assert.equal(report(mk(24, 2, { anx: s(60, 37) })).verdict, 'partial'); assert.equal(report(mk(23, 2, { anx: s(60, 20) })).verdict, 'partial'); assert.equal(report(mk(24, 1, { anx: s(60, 20) })).verdict, 'partial');
+  assert.equal(report(mk(24, 2, { anx: s(60) })).verdict, 'partial'); assert.equal(report(mk(32, 3, {})).verdict, 'partial'); assert.equal(report(mk(0, 0, {})).verdict, 'start'); assert.equal(report(mk(24, 2, { anx: s(26, 24), ang: s(70, 60) })).verdict, 'partial');
 });
-test('سلامة المحتوى', () => { assert.equal(EXERCISES.length, 24); assert.equal(SCALES.length, 8); for (let w = 1; w < 9; w++) assert.equal(EXERCISES.filter(e => e.week === w).length, 3); for (const e of EXERCISES) for (const s of e.scales) assert.ok(SCALES.some(x => x.id === s)); for (const s of SCALES) assert.ok(EXERCISES.some(e => e.scales.includes(s.id)), s.id); });
+test('سلامة المحتوى', () => {
+  assert.equal(EXERCISES.length, 32); assert.equal(new Set(EXERCISES.map(e => e.id)).size, 32); assert.equal(SCALES.length, 8); assert.equal(SESSIONS.length, 24); assert.equal(DAILY.length, 56);
+  for (let w = 1; w < 9; w++) { assert.equal(EXERCISES.filter(e => e.week === w).length, 4); assert.deepEqual(DAYS.filter(d => d.week === w).map(d => d.ex.length), [1, 2, 1]); }
+  for (const x of [...EXERCISES, ...SESSIONS]) assert.ok(THERAPIES[x.type], x.id || x.title); for (const s of SESSIONS) { assert.ok(s.screens.length > 1 && s.quiz.o[s.quiz.a] && s.quiz.why, s.title); }
+  for (const e of EXERCISES) for (const s of e.scales) assert.ok(SCALES.some(x => x.id === s)); for (const s of SCALES) assert.ok(EXERCISES.some(e => e.scales.includes(s.id)), s.id);
+});
+test('الرحلة كاملة: مجانية، وتفتح كل جلسة في يومها', async () => {
+  const { core, A, T, U, id, tick } = await make(1), day = async d => { await core.call('me.session', { n: d.n }, U); for (const e of d.ex) await core.call('me.exercise', { id: e.id, pre: 7, post: 4 }, U); };
+  assert.equal((await core.call('public.info', {})).settings.requirePrepay, false); assert.equal((await core.call('me.get', {}, U)).stage, 'new'); await no(core.call('me.session', { n: 1 }, U), /باختبار/);
+  for (const days of [[0, 2], [0, 0, 2], [0, 2, 9], 'x', null]) await no(core.call('me.plan', { days }, U), /./); await ready(core, U); assert.equal((await core.call('me.get', {}, U)).stage, 'active');
+  await day(DAYS[0]); await no(core.call('me.session', { n: 2 }, U), /القادم/); // الخميس 1 كانون الثاني، والقادم الأحد
+  tick(2 * DAY); await no(core.call('me.session', { n: 2 }, U), /القادم/); tick(DAY); await day(DAYS[1]); let v = await core.call('admin.get', { id }, T); assert.equal(v.stage, 'active'); for (const k of ['days', 'plan', 'sess']) assert.equal(k in v, false, k);
+  await core.call('admin.settings', { pace: false }, A); for (const d of DAYS.slice(2, 12)) await day(d); await core.call('me.share', { on: true, caseData: {} }, U); v = await core.call('admin.get', { id }, T); assert.equal(v.retest, 'mid'); assert.equal(v.days, 12);
+  tick(1000); await core.call('me.scale', { id: 'reg', answers: [1, 1, 1, 1, 1, 1] }, U); tick(1000); assert.equal((await core.call('admin.get', { id }, T)).retest, null); for (const d of DAYS.slice(12)) await day(d); v = await core.call('admin.get', { id }, T); assert.equal(v.stage, 'done'); assert.equal(v.retest, 'end'); assert.equal(v.verdict, 'recovery'); assert.equal(v.done, 32);
+});
+test('أيام العلاج: توقيت محلي وتأخر بلا عقوبة', () => {
+  const p = { sessions: { 1: Date.UTC(2026, 0, 4, 20) }, exercises: { [DAYS[0].ex[0].id]: { at: Date.UTC(2026, 0, 4, 22) } } }, j = t => journey(p, { days: [0, 1, 4], tz: 'Asia/Baghdad' }, t).open; // 1 صباح الاثنين في بغداد
+  assert.equal(j(Date.UTC(2026, 0, 5, 12)), false); assert.equal(j(Date.UTC(2026, 0, 7, 20)), false); assert.equal(j(Date.UTC(2026, 0, 7, 22)), true); assert.equal(j(Date.UTC(2026, 1, 20)), true);
+});
+test('انتقال البيانات القديمة', async () => {
+  const { core, db, id } = await make(), u = db.get('users', id); u.progress.sessions = { 1: 5, 3: 9 }; db.put('users', id, u); db.put('kv', 'v2', null); db.put('kv', 'settings', { requirePrepay: true, headFont: 'Almarai', contact: 'س' });
+  createCore(db, { now: () => 1, id: () => 'z' }); assert.deepEqual(db.get('users', id).progress.sessions, { 1: 5, 7: 9 }); const s = core.settings(); assert.equal(s.requirePrepay, false); assert.equal(s.headFont, 'IBM Plex Sans Arabic'); assert.equal(s.contact, 'س');
+});
 test('ملف Excel يبدأ بتوقيع ZIP', async () => { const b = new Uint8Array(await xlsx([{ name: 'أ', rows: [['س'], ['<&">'], [5]] }]).arrayBuffer()); assert.deepEqual([...b.slice(0, 4)], [80, 75, 3, 4]); });
 test('الكشيدة لا تغيّر الكلمة ولا تأتي بعد حرف لا يتصل', async () => {
   const { PLAIN, stretch } = await import('../public/js/kashida.js');
@@ -86,7 +110,7 @@ test('كلمة المرور المؤقتة لا تفتح لوحة الإدارة
 });
 test('المدخلات الخبيثة', async () => {
   const { core, db, A, U, id } = await make(); for (const p of [null, [], 'x', 5]) await core.call('me.get', p, U);
-  await core.call('me.exercise', { id: '__proto__', pre: 1, post: 1 }, U).catch(() => {}); await no(core.call('me.session', { week: 1.5 }, U), /صالحة/); await no(core.call('me.daily', { day: '__proto__', on: true }, U), /صالحة/); assert.equal({}.pre, undefined);
+  await core.call('me.exercise', { id: '__proto__', pre: 1, post: 1 }, U).catch(() => {}); await no(core.call('me.session', { n: 1.5 }, U), /صالحة/); await no(core.call('me.daily', { day: '__proto__', on: true }, U), /صالحة/); assert.equal({}.pre, undefined);
   await no(core.call('admin.get', { id: { a: 1 } }, A), /غير موجود/); for (const role of ['admin', 'user']) await core.call('me.share', { on: true, role, pay: { status: 'active' } }, U); const u = db.get('users', id); assert.equal(u.role, 'user'); assert.equal(u.pay.status, 'none');
   for (let i = 0; i < 350; i++) { await core.call('me.payRequest', { method: 'x' }, U); await core.call('me.payCancel', {}, U); } assert.ok((await core.call('admin.staff', {}, A)).log.some(l => l.who === 'المدير'));
 });

@@ -1,5 +1,4 @@
 import * as A from './art.js';
-import { sunSvg } from './sun.js';
 import { ICONS } from './icons.js';
 import { kashida } from './kashida.js';
 class Raw { constructor(s) { this.s = s; } toString() { return this.s; } }
@@ -10,10 +9,10 @@ export const html = (s, ...v) => raw(s.reduce((a, x, i) => a + x + (i < v.length
 export const $ = (q, r = document) => r.querySelector(q);
 
 export const icon = (n, c = '', k = 0) => raw(`<svg class="i ${c}" viewBox="0 0 24 24" aria-hidden="true">${(ICONS[n] || ICONS.accept)[k]}</svg>`);
-export const duo = (n, c = '') => A.FACES.has(n) ? raw(A.face(n, c)) : icon(n, c, 1), solid = (n, c = '') => icon(n, c, 2);
-
-export const sun = (k, c) => raw(sunSvg(k, c));
-export const scene = (k, faces) => raw(A.scene(k, faces)), character = k => raw(A.character(k));
+export const solid = (n, c = '') => icon(n, c, 1), form = (id, c) => raw(A.form(id, c)), mark = c => raw(A.mark(c));
+// شكل الشعور إذا كان الاسم شعورًا، وإلا أيقونة خطية
+export const duo = (n, c = '') => A.FORMS.has(n) ? form(n, c) : icon(n, c);
+export const photo = (n, pos = '50% 50%', c = '') => html`<img class="photo ${c}" src="img/${n}.jpg" alt="" loading="lazy" decoding="async" style="object-position:${pos}">`;
 
 export const fmtDate = t => new Date(t).toLocaleDateString('ar-IQ-u-nu-latn-ca-gregory', { day: 'numeric', month: 'long', year: 'numeric' });
 export const fmtShort = t => new Date(t).toLocaleDateString('ar-IQ-u-nu-latn-ca-gregory', { day: 'numeric', month: 'short' });
@@ -32,16 +31,13 @@ export const ring = (pct, label, sub, c = '') => html`<div class="ring ${c}" rol
 export const bar = (pct, c = '', tip = '') => html`<span class="track" ${tip ? html`data-tip="${tip}" tabindex="0"` : ''}><i class="${c}" style="width:${Math.max(0, Math.min(100, pct))}%"></i></span>`;
 export const legend = () => html`<div class="legend"><span><i class="pre"></i>قبلي</span><span><i class="post"></i>بعدي</span></div>`;
 const FEEL = v => v === undefined ? 'حرّك المؤشر إلى شدتك' : v === 0 ? 'هادئ تمامًا' : v <= 3 ? 'خفيفة' : v <= 6 ? 'متوسطة' : v <= 9 ? 'مرتفعة' : 'أقصى شدة';
-// شريط الشدة: وجه يتبع الإصبع ويتغير لونه وتعبيره مع الرقم
-const STOP = [[79, 205, 158], [255, 201, 61], [255, 111, 82]], ZN = v => v === undefined ? 0 : v < 4 ? 1 : v < 7 ? 2 : 3;
-const tone = v => { if (v === undefined) return 'rgb(200 209 226)'; const k = v < 5 ? 0 : 1, f = v / 5 - k; return `rgb(${STOP[k].map((c, i) => Math.round(c + (STOP[k + 1][i] - c) * f)).join(' ')})`; };
-const mouth = v => { const c = v === undefined ? 0 : (5 - v) * 1.7; return `M21 ${43 - c * .3}Q32 ${43 + c} 43 ${43 - c * .3}`; };
-const brow = v => { const t = Math.max(0, (v ?? 0) - 4) * .8; return `M17 ${22 + t * .6}L27 ${22 - t * .8}M47 ${22 + t * .6}L37 ${22 - t * .8}`; };
+// مؤشر الشدة: شكل يزداد حدة مع الرقم
+const ZN = v => v === undefined ? 0 : v < 4 ? 1 : v < 7 ? 2 : 3;
 export const rateLive = (box, v) => {
-  const s = box.style, f = box.querySelector('.rf'); s.setProperty('--p', (v ?? 5) / 10); s.setProperty('--c', tone(v)); box.dataset.z = ZN(v);
-  box.querySelector('.rnum b').textContent = v ?? '–'; box.querySelector('.rnum span').textContent = FEEL(v); f.querySelector('.mo').setAttribute('d', mouth(v)); f.querySelector('.br').setAttribute('d', brow(v));
+  box.style.setProperty('--p', (v ?? 5) / 10); box.style.setProperty('--c', A.tone(v)); box.dataset.z = ZN(v);
+  box.querySelector('.rnum b').textContent = v ?? '–'; box.querySelector('.rnum span').textContent = FEEL(v); box.querySelector('.heatf .o').setAttribute('d', A.heatPath(v, 25)); box.querySelector('.heatf .n').setAttribute('d', A.heatPath(v, 15, .3));
 };
-export const rate = (id, v) => html`<div class="rate" data-z="${ZN(v)}" style="--p:${(v ?? 5) / 10};--c:${tone(v)}"><div class="rtop"><div class="rnum"><b>${v ?? '–'}</b><span>${FEEL(v)}</span></div><button type="button" class="iconbtn" data-act="rstep" data-v="-1" aria-label="أقل">${icon('minus')}</button><button type="button" class="iconbtn" data-act="rstep" data-v="1" aria-label="أكثر">${icon('plus')}</button></div><div class="rs"><i class="rt"></i><input type="range" id="r-${id}" min="0" max="10" step="1" value="${v ?? 5}" data-rate="${id}" aria-label="الشدة من 0 إلى 10"><span class="rf" aria-hidden="true"><svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="29"/><g fill="#3b2b45"><circle cx="23" cy="31" r="3.300"/><circle cx="41" cy="31" r="3.300"/></g><g fill="none" stroke="#3b2b45" stroke-width="3" stroke-linecap="round"><path class="mo" d="${mouth(v)}"/><path class="br" d="${brow(v)}"/></g></svg></span></div><div class="rk" aria-hidden="true"><span>هادئ</span><span>شديد جدًا</span></div></div>`;
+export const rate = (id, v) => html`<div class="rate" data-z="${ZN(v)}" style="--p:${(v ?? 5) / 10};--c:${A.tone(v)}"><div class="rtop">${raw(A.heat(v))}<div class="rnum"><b>${v ?? '–'}</b><span>${FEEL(v)}</span></div><button type="button" class="iconbtn" data-act="rstep" data-v="-1" aria-label="أقل">${icon('minus')}</button><button type="button" class="iconbtn" data-act="rstep" data-v="1" aria-label="أكثر">${icon('plus')}</button></div><div class="rs"><i class="rt"></i><input type="range" id="r-${id}" min="0" max="10" step="1" value="${v ?? 5}" data-rate="${id}" aria-label="الشدة من 0 إلى 10"><span class="rf" aria-hidden="true"></span></div><div class="rk" aria-hidden="true"><span>هادئ</span><span>شديد جدًا</span></div></div>`;
 export const field = (id, label, value = '', o = {}) => html`<label class="field" for="${id}"><span>${label}</span>${o.area ? html`<textarea id="${id}" name="${id}" rows="${o.rows || 3}" placeholder="${o.ph || ''}" maxlength="${o.max || 2000}">${value}</textarea>` : o.options ? html`<select id="${id}" name="${id}">${o.options.map(x => { const [k, t] = Array.isArray(x) ? x : [x, x || 'اختر']; return html`<option value="${k}" ${String(k) === String(value) ? 'selected' : ''}>${t}</option>`; })}</select>` : html`<input id="${id}" name="${id}" type="${o.type || 'text'}" value="${value}" placeholder="${o.ph || ''}" ${o.dir ? html`dir="${o.dir}"` : ''} ${o.auto ? html`autocomplete="${o.auto}"` : ''} ${o.type === 'number' ? html`min="${o.min ?? 0}" inputmode="numeric"` : html`maxlength="${o.max || 200}"`}>`}${o.hint && html`<small>${o.hint}</small>`}</label>`;
 export const toggle = (act, on, label, hint) => html`<button type="button" class="toggle ${on ? 'on' : ''}" role="switch" aria-checked="${!!on}" data-act="${act}"><i></i><span><b>${label}</b>${hint && html`<small>${hint}</small>`}</span></button>`;
-export const empty = (ic, title, text, btn) => html`<div class="empty">${sun('calm')}<h3>${title}</h3><p>${text}</p>${btn}</div>`;
+export const empty = (ic, title, text, btn) => html`<div class="empty"><span class="eic">${icon(ic)}</span><h3>${title}</h3><p>${text}</p>${btn}</div>`;
