@@ -12,7 +12,7 @@ export const icon = (n, c = '', k = 0) => raw(`<svg class="i ${c}" viewBox="0 0 
 export const solid = (n, c = '') => icon(n, c, 1), form = (id, c) => raw(A.form(id, c)), mark = c => raw(A.mark(c));
 // شكل الشعور إذا كان الاسم شعورًا، وإلا أيقونة خطية
 export const duo = (n, c = '') => A.FORMS.has(n) ? form(n, c) : icon(n, c);
-export const photo = (n, pos = '50% 50%', c = '') => html`<img class="photo ${c}" src="img/${n}.jpg" alt="" loading="lazy" decoding="async" style="object-position:${pos}">`;
+export const photo = (n, pos = '50% 50%', c = '') => html`<img class="photo ${c}" src="img/${n}.jpg" alt="" decoding="${c.includes('cover') ? 'sync' : 'async'}" style="object-position:${pos}">`;
 
 export const fmtDate = t => new Date(t).toLocaleDateString('ar-IQ-u-nu-latn-ca-gregory', { day: 'numeric', month: 'long', year: 'numeric' });
 export const fmtShort = t => new Date(t).toLocaleDateString('ar-IQ-u-nu-latn-ca-gregory', { day: 'numeric', month: 'short' });
@@ -23,7 +23,9 @@ export const n1 = v => (Math.round(v * 10) / 10).toString();
 export const plural = (n, one, two, few, many) => n === 1 ? one : n === 2 ? two : n >= 3 && n <= 10 ? `${n} ${few}` : `${n} ${many}`;
 
 export function toast(msg, bad) { const t = $('#toast'); t.textContent = msg; t.className = bad ? 'on bad' : 'on'; clearTimeout(toast.t); toast.t = setTimeout(() => t.className = '', bad ? 5000 : 3000); }
-export function modal(content, wide) { const d = $('#dlg'); d.className = wide ? 'wide' : ''; d.innerHTML = html`<button class="iconbtn close" data-act="close" aria-label="إغلاق">${icon('x')}</button>${content}`; kashida(d); if (!d.open) d.showModal(); }
+// إعادة الرسم تُبقي الصورة المعروضة نفسها، فلا ترمش
+export function keepPhotos(root, draw) { const old = new Map([...root.querySelectorAll('img.photo')].map(i => [i.outerHTML, i])); draw(); root.querySelectorAll('img.photo').forEach(i => { const o = old.get(i.outerHTML); if (o) i.replaceWith(o); }); }
+export function modal(content, wide) { const d = $('#dlg'); d.className = wide ? 'wide' : ''; keepPhotos(d, () => d.innerHTML = html`<button class="iconbtn close" data-act="close" aria-label="إغلاق">${icon('x')}</button>${content}`); kashida(d); if (!d.open) d.showModal(); d.scrollTop = 0; }
 export const closeModal = () => { const d = $('#dlg'); if (d.open) d.close(); };
 export function confirmBox(title, text, label, fn, danger = true) { confirmBox.fn = fn; modal(html`<h2>${title}</h2><p>${text}</p><div class="row end"><button class="btn ghost" data-act="close">رجوع</button><button class="btn ${danger ? 'danger' : ''}" data-act="confirmed">${label}</button></div>`); }
 
