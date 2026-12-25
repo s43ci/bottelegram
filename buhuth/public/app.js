@@ -4,7 +4,7 @@ const $ = s => document.querySelector(s), app = $('#app'), dlg = $('#dlg');
 class Safe { constructor(s) { this.s = s; } }
 const put = v => v instanceof Safe ? v.s : Array.isArray(v) ? v.map(put).join('') : v == null || v === false ? '' : String(v).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const html = (t, ...v) => new Safe(t.reduce((a, s, i) => a + put(v[i - 1]) + s));
-const I = { tasks: '<path d="M4 6.5l1.6 1.6L8.5 5M4 16.5l1.6 1.6 2.9-3.1M12.5 7H20M12.5 17H20"/>', book: '<path d="M6 3.5h12.5v17H6a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2zM4 18.2a2 2 0 0 1 2-1.7h12.5M8.5 8H14"/>', cash: '<rect x="3" y="6" width="18" height="12" rx="2.5"/><circle cx="12" cy="12" r="2.6"/><path d="M6.5 12h.01M17.500 12h.01"/>', gear: '<circle cx="12" cy="8" r="3.6"/><path d="M4.500 20c.7-4 3.700-6 7.500-6s6.800 2 7.500 6"/>', plus: '<path d="M12 5v14M5 12h14"/>', minus: '<path d="M5 12h14"/>', check: '<path d="M5 12.500l4.500 4.500L19 7.500"/>', next: '<path d="M15 5l-7 7 7 7"/>', back: '<path d="M9 5l7 7-7 7"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', edit: '<path d="M4 20l1-4.500L16 4.500a2.100 2.100 0 0 1 3 0l.5.5a2.100 2.100 0 0 1 0 3L8.500 19z"/>', trash: '<path d="M4.500 7h15M9.500 7V4.500h5V7M6.500 7l1 13h9l1-13M10 11v5M14 11v5"/>', find: '<circle cx="11" cy="11" r="6.500"/><path d="M16 16l4.500 4.500"/>', dots: '<path d="M5 12h.01M12 12h.01M19 12h.01"/>' };
+const I = { tasks: '<path d="M4 6.5l1.6 1.6L8.5 5M4 16.5l1.6 1.6 2.9-3.1M12.5 7H20M12.5 17H20"/>', side: '<path d="M12 3.500l2.500 5.300 5.800.700-4.300 4 1.200 5.700L12 16.400l-5.200 2.800L8 13.500l-4.300-4 5.800-.700z"/>', book: '<path d="M6 3.5h12.5v17H6a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2zM4 18.2a2 2 0 0 1 2-1.7h12.5M8.5 8H14"/>', cash: '<rect x="3" y="6" width="18" height="12" rx="2.5"/><circle cx="12" cy="12" r="2.6"/><path d="M6.5 12h.01M17.500 12h.01"/>', gear: '<circle cx="12" cy="8" r="3.6"/><path d="M4.500 20c.7-4 3.700-6 7.500-6s6.800 2 7.500 6"/>', plus: '<path d="M12 5v14M5 12h14"/>', minus: '<path d="M5 12h14"/>', check: '<path d="M5 12.500l4.500 4.500L19 7.500"/>', next: '<path d="M15 5l-7 7 7 7"/>', back: '<path d="M9 5l7 7-7 7"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', edit: '<path d="M4 20l1-4.500L16 4.500a2.100 2.100 0 0 1 3 0l.5.5a2.100 2.100 0 0 1 0 3L8.500 19z"/>', trash: '<path d="M4.500 7h15M9.500 7V4.500h5V7M6.500 7l1 13h9l1-13M10 11v5M14 11v5"/>', find: '<circle cx="11" cy="11" r="6.500"/><path d="M16 16l4.500 4.500"/>', dots: '<path d="M5 12h.01M12 12h.01M19 12h.01"/>' };
 const icon = n => new Safe(`<svg viewBox="0 0 24 24" aria-hidden="true"${n === 'dots' ? ' class="dots"' : ''}>${I[n]}</svg>`);
 const uid = () => crypto.randomUUID(), num = n => n.toLocaleString('en-US'), money = n => html`<span class="m"><span class="num">${num(n)}</span> د.ع</span>`;
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -12,23 +12,23 @@ const day = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y
 const dueTag = d => { if (!d) return ''; const t = today(); return html`<span class="due ${d < t ? 'late' : ''}">${d < t ? `تأخر، كان ${day(d)}` : d === t ? 'اليوم' : `حتى ${day(d)}`}</span>`; };
 const many = (n, one, two, few, more) => n === 1 ? one : n === 2 ? two : n % 100 > 2 && n % 100 < 11 ? `${n} ${few}` : `${n} ${more}`;
 const digits = s => s.replace(/[٠-٩]/g, c => c.charCodeAt(0) - 0x660).replace(/[۰-۹]/g, c => c.charCodeAt(0) - 0x6f0).replace(/\D/g, '').slice(0, 12);
-const S = { ready: true, inside: false, list: [], q: '', state: '', at: '', money: '', route: ['tasks'] };
-const find = id => S.list.find(p => p.id === id), nameOf = (p, sid) => p.students.find(s => s.id === sid)?.name;
+const S = { ready: true, inside: false, list: [], side: [], sf: { text: '', paid: false, price: '' }, q: '', state: '', at: '', money: '', route: ['tasks'] };
+const find = id => S.list.find(p => p.id === id), any = id => find(id) || S.side.find(p => p.id === id), nameOf = (p, sid) => p.students.find(s => s.id === sid)?.name;
 
 // —— الاتصال والحفظ ——
 async function api(action, data) {
   let r; try { r = await fetch('/api', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, data }) }); } catch { throw Object.assign(new Error('لا يوجد اتصال بالإنترنت'), { code: 0 }); }
   const o = await r.json().catch(() => ({ error: 'الخادم لا يجيب. حاول بعد قليل' })); if (!r.ok) throw Object.assign(new Error(o.error), { code: r.status }); return o;
 }
-async function load() { const o = await api('state'); S.ready = o.ready; S.inside = o.inside; if (o.projects) S.list = o.projects.filter(p => !gone.has(p.id)).map(p => dirty.has(p.id) && find(p.id) || p).concat(S.list.filter(p => dirty.has(p.id) && !o.projects.some(x => x.id === p.id))); }
+async function load() { const o = await api('state'); S.ready = o.ready; S.inside = o.inside; const mix = (mine, l) => l.filter(p => !gone.has(p.id)).map(p => dirty.has(p.id) && any(p.id) || p).concat(mine.filter(p => dirty.has(p.id) && !l.some(x => x.id === p.id))); if (o.projects) { S.list = mix(S.list, o.projects); S.side = mix(S.side, o.side); } }
 // التعديل يظهر فورًا ثم يُحفظ. إذا انقطع الاتصال يبقى في الانتظار ويُعاد وحده
-const dirty = new Set(), gone = new Set(); let busy = false, broken = '';
+const dirty = new Set(), gone = new Map(); let busy = false, broken = '';
 function save(p) { dirty.add(p.id); render(); flush(); }
 async function flush() {
   if (busy) return; busy = true;
   try {
-    for (const id of dirty) { const p = find(id); dirty.delete(id); if (!p) continue; try { p.rev = (await api('save', { project: p, rev: p.rev || 0 })).rev; } catch (e) { if (e.code === 409) { await load(); render(); toast('تغيّر هذا المشروع من جهاز آخر، فعرضنا آخر نسخة'); continue; } dirty.add(id); throw e; } }
-    for (const id of gone) { await api('remove', { id }); gone.delete(id); } broken = '';
+    for (const id of dirty) { const p = any(id); dirty.delete(id); if (!p) continue; try { p.rev = (await api('save', { project: p, side: S.side.includes(p), rev: p.rev || 0 })).rev; } catch (e) { if (e.code === 409) { await load(); render(); toast('تغيّر من جهاز آخر، فعرضنا آخر نسخة'); continue; } dirty.add(id); throw e; } }
+    for (const [id, side] of gone) { await api('remove', { id, side }); gone.delete(id); } broken = '';
   } catch (e) { broken = e.message; if (e.code === 401) { S.inside = false; render(); toast(e.message); } } finally { busy = false; bar(); }
   if (!broken && (dirty.size || gone.size)) flush();
 }
@@ -69,6 +69,12 @@ const V = {
 <div class="seg" role="group" aria-label="عرض">${[['', 'الكل'], ['debt', 'عليهم دين'], ['clear', 'مسددون']].map(([v, t]) => html`<button data-a="fmoney" data-v="${v}" id="fm${v}" aria-pressed="${String(S.money === v)}">${t}</button>`)}</div>
 ${l.length ? html`<ul class="people">${l.map(x => html`<li><a href="#p/${x.p.id}"><b>${x.s.name}</b><small>${x.p.title || where(x.p)}</small></a>${owes(x)}<button class="btn soft sm" data-a="pay" data-id="${x.p.id}" data-s="${x.s.id}">دفعة</button></li>`)}</ul>` : html`<p class="none">لا يوجد أحد في هذا العرض.</p>`}`;
   },
+  side() {
+    const f = S.sf, open = S.side.filter(x => !x.done).sort((a, b) => b.created - a.created), done = S.side.filter(x => x.done).sort((a, b) => b.doneAt - a.doneAt), due = S.side.reduce((a, x) => a + (x.got ? 0 : x.price), 0);
+    const row = x => html`<li class="${x.done ? 'ok' : ''}"><button class="tick" id="t${x.id}" data-a="${x.done ? 'sundone' : 'sdone'}" data-id="${x.id}" aria-pressed="${String(x.done)}" aria-label="اكتملت: ${x.text}">${icon('check')}</button><button class="stx" data-a="sedit" data-id="${x.id}"><b>${x.text}</b><small>${x.price ? money(x.price) : 'بلاش'}</small></button>${x.price > 0 && html`<button class="got" id="g${x.id}" data-a="got" data-id="${x.id}" aria-pressed="${String(x.got)}">${x.got ? 'وصل المبلغ' : 'لم يصل'}</button>`}</li>`;
+    return html`${head('مهام جانبية')}<form class="quick" data-f="side"><input id="stext" name="text" value="${f.text}" maxlength="400" placeholder="اكتب المهمة" aria-label="المهمة" autocomplete="off">${kindSeg('sk', f.paid)}${f.paid && html`<input id="sprice" name="price" data-cash dir="ltr" inputmode="numeric" value="${f.price}" placeholder="المبلغ بالدينار" aria-label="المبلغ بالدينار">`}<p class="err" id="err" role="alert"></p><button class="btn">${icon('plus')} أضف المهمة</button></form>
+${due > 0 && html`<p class="duesum"><span>لم يصل بعد</span><b>${money(due)}</b></p>`}${open.length > 0 && html`<ul class="sides">${open.map(row)}</ul>`}${!S.side.length ? html`<p class="none">أي عمل خارج المشاريع اكتبه هنا.</p>` : !open.length && html`<p class="none">أكملت كل المهام الجانبية.</p>`}${done.length > 0 && html`<section class="sdone"><h2>المكتملة <i class="num">${done.length}</i></h2><ul class="sides">${done.map(row)}</ul></section>`}`;
+  },
   p(id) {
     const p = find(id); if (!p) return V.list(); const ac = accounts(p), full = isDone(p), many1 = p.students.length > 1;
     return html`<header class="top sub"><a class="ib" href="#list" aria-label="رجوع">${icon('back')}</a><h1>${names(p)}</h1><a class="ib" href="#edit/${id}" aria-label="تعديل البيانات">${icon('edit')}</a></header>
@@ -98,12 +104,13 @@ ${field('plan', 'الخطة', v('plan', old?.plan), { area: 1, rows: 4, max: 200
   },
   me() { return html`<header class="top sub"><a class="ib" href="#tasks" aria-label="رجوع">${icon('back')}</a><h1>الدخول والأمان</h1></header><form class="form" data-f="password"><h2>تغيير كلمة المرور</h2>${field('old', 'كلمة المرور الحالية', '', { type: 'password', ac: 'current-password', max: 200 })}${field('password', 'كلمة المرور الجديدة', '', { type: 'password', ac: 'new-password', max: 200 })}<p class="err" id="err" role="alert"></p><button class="btn wide">غيّرها</button><p class="mut">تغييرها يخرج كل الأجهزة الأخرى.</p><button type="button" class="btn text" data-a="logout">تسجيل الخروج</button></form>`; },
 };
+const kindSeg = (id, paid) => html`<div class="seg" role="group" aria-label="نوع المهمة"><button type="button" id="${id}0" data-a="${id}" data-v="" aria-pressed="${String(!paid)}">بلاش</button><button type="button" id="${id}1" data-a="${id}" data-v="1" aria-pressed="${String(!!paid)}">بفلوس</button></div>`;
 const owes = x => html`<span class="owe ${x.left > 0 ? 'yes' : ''}">${x.left > 0 ? html`<small>باقي</small>${money(x.left)}` : x.left < 0 ? html`<small>زيادة</small>${money(-x.left)}` : 'مسدد'}</span>`;
 function results() {
   const q = fold(S.q), l = S.list.filter(p => (!q || fold([names(p), p.title, p.supervisor].join(' ')).includes(q)) && (S.at === '' || stage(p) === +S.at) && ({ now: () => required(p).some(t => t.x.hot), later: () => required(p).some(t => !t.x.hot), open: () => !isDone(p), done: () => isDone(p), debt: () => debt(p) }[S.state]?.() ?? true)).sort((a, b) => isDone(a) - isDone(b) || b.created - a.created), on = S.q || S.state || S.at;
   return html`<p class="mut cnt">${l.length ? many(l.length, 'مشروع واحد', 'مشروعان', 'مشاريع', 'مشروعًا') : ''}${on && html` <button class="link" data-a="clear">امسح الفلتر</button>`}</p>${l.length ? html`<ul class="projs">${l.map((p, i) => html`<li><a href="#p/${p.id}"><i class="no num">${i + 1}</i><span><b>${names(p)}</b><span class="t">${p.title || 'بلا عنوان'}</span>${spine(p)}</span>${icon('next')}</a></li>`)}</ul>` : html`<p class="none">لا يوجد مشروع بهذه المواصفات.</p>`}`;
 }
-const TABS = [['tasks', 'المهام', 'tasks'], ['list', 'المشاريع', 'book'], ['money', 'الحسابات', 'cash'], ['me', 'الدخول', 'gear']];
+const TABS = [['tasks', 'المهام', 'tasks'], ['list', 'المشاريع', 'book'], ['money', 'الحسابات', 'cash'], ['side', 'جانبية', 'side'], ['me', 'الدخول', 'gear']];
 const gate = () => html`<main class="gate"><img src="/img/icon-192.png" alt="" width="72" height="72"><h1>بحوثي</h1><p>${S.ready ? 'اكتب كلمة المرور للدخول.' : 'أول مرة: اختر كلمة مرور لك وحدك. تحمي أسماء الطلاب وحساباتهم.'}</p><form data-f="${S.ready ? 'login' : 'setup'}"><input type="text" name="user" value="buhuthi" autocomplete="username" hidden>${field('password', 'كلمة المرور', '', { type: 'password', ac: S.ready ? 'current-password' : 'new-password', max: 200 })}${!S.ready && field('again', 'أعد كتابتها', '', { type: 'password', ac: 'new-password', max: 200 })}<p class="err" id="err" role="alert"></p><button class="btn wide">${S.ready ? 'دخول' : 'ابدأ'}</button></form></main>`;
 let shown = '';
 function render() {
@@ -133,6 +140,11 @@ ${field('amount', 'المبلغ بالدينار', '', { cash: 1 })}<button type
   const s = $('#psid'), fill = $('#fill'), cur = () => left(s ? s.value : one), upd = () => { fill.hidden = !cur(); fill.querySelector('span').textContent = num(cur()); }; s?.addEventListener('change', upd); upd(); fill.onclick = () => { $('#amount').value = num(cur()); };
 }
 
+function sideBox(x) {
+  sheet('تعديل المهمة', html`<form data-f="sideEdit" data-id="${x.id}">${field('etext', 'المهمة', x.text, { area: 1, rows: 1 })}${kindSeg('ek', x.price > 0)}<div id="ebox" ${!x.price && 'hidden'}>${field('eprice', 'المبلغ بالدينار', x.price ? num(x.price) : '', { cash: 1 })}</div><p class="err" role="alert"></p><button class="btn wide">احفظ</button><button type="button" class="btn text danger" data-a="sdel" data-id="${x.id}">${icon('trash')} حذف المهمة</button></form>`);
+}
+const sideDone = (x, on) => { x.done = on; x.doneAt = on ? Date.now() : 0; save(x); };
+
 // —— الأزرار ——
 const A = {
   close: () => dlg.close(), retry: flush,
@@ -143,14 +155,19 @@ const A = {
   all(p) { const was = p.parts.map(x => ({ ...x })); p.parts.forEach(x => setPct(x, 100)); save(p); toast('اكتمل المشروع', 'تراجع', () => { const q = find(p.id); if (q) { q.parts = was; save(q); } }); },
   unpay(p, d) { const x = p.payments.find(y => y.id === d.k); ask('حذف الدفعة؟', html`${money(x.amount)} من ${nameOf(p, x.sid)}. يرجع المبلغ إلى المتبقي عليه.`, 'احذف الدفعة', () => { p.payments = p.payments.filter(y => y !== x); save(p); }); },
   unnote(p, d) { const was = p.notes; p.notes = was.filter(y => y.id !== d.k); save(p); toast('حُذفت الملاحظة', 'تراجع', () => { p.notes = was; save(p); }); },
-  del(p) { ask('حذف المشروع؟', `يُحذف مشروع ${names(p)} مع دفعاته وملاحظاته نهائيًا.`, 'احذف المشروع', () => { S.list = S.list.filter(x => x !== p); dirty.delete(p.id); if (p.rev || busy) gone.add(p.id); go('list'); flush(); }); },
+  del(p) { ask('حذف المشروع؟', `يُحذف مشروع ${names(p)} مع دفعاته وملاحظاته نهائيًا.`, 'احذف المشروع', () => { S.list = S.list.filter(x => x !== p); dirty.delete(p.id); if (p.rev || busy) gone.set(p.id, false); go('list'); flush(); }); },
+  sk(_, d) { S.sf.paid = !!d.v; render(); if (d.v) $('#sprice').focus(); },
+  ek(_, d) { const on = !!d.v; $('#ek0').ariaPressed = String(!on); $('#ek1').ariaPressed = String(on); $('#ebox').hidden = !on; if (on) $('#eprice').focus(); },
+  sdone(x) { sideDone(x, true); toast('اكتملت المهمة', 'تراجع', () => { const y = any(x.id); if (y) sideDone(y, false); }); }, sundone: x => sideDone(x, false), sedit: x => sideBox(x),
+  got(x) { x.got = !x.got; save(x); },
+  sdel(x) { ask('حذف المهمة؟', x.text, 'احذف المهمة', () => { S.side = S.side.filter(y => y !== x); dirty.delete(x.id); if (x.rev || busy) gone.set(x.id, true); render(); flush(); }); },
   fmoney(_, d) { S.money = d.v; render(); }, clear() { S.q = S.state = S.at = ''; render(); },
   stadd() { S.form.st.push({ id: uid(), name: '', share: null }); render(); $(`#s${S.form.st.length - 1}`).focus(); },
   stdel(_, d) { const f = S.form, s = f.st[d.i], p = find(S.route[1]); if (p?.payments.some(x => x.sid === s.id)) { $('#err').textContent = `${s.name} له دفعات مسجلة. احذفها أولًا من صفحة المشروع.`; return; } f.st.splice(+d.i, 1); if (f.st.length === 1) f.st[0].share = null; render(); },
   kind(_, d) { S.form.kind = d.v; render(); }, count(_, d) { S.form.n = Math.min(MAX, Math.max(1, S.form.n + +d.v)); render(); },
-  async logout() { if (dirty.size || busy) return toast('انتظر حتى تُحفظ التعديلات'); await api('logout'); S.list = []; S.inside = false; render(); },
+  async logout() { if (dirty.size || busy) return toast('انتظر حتى تُحفظ التعديلات'); await api('logout'); S.list = []; S.side = []; S.inside = false; render(); },
 };
-document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) Promise.resolve(A[b.dataset.a](find(b.dataset.id), b.dataset)).catch(x => toast(x.message)); });
+document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) Promise.resolve(A[b.dataset.a](any(b.dataset.id), b.dataset)).catch(x => toast(x.message)); });
 const F = {
   async setup(d) { if (d.password !== d.again) throw Error('كلمتا المرور غير متطابقتين'); await api('setup', { password: d.password }); await load(); render(); },
   async login(d) { await api('login', { password: d.password }); await load(); render(); flush(); },
@@ -162,6 +179,8 @@ const F = {
     const done = () => { S.form = null; if (old) Object.assign(old, next); else S.list.push(next); const p = old || next; p.notes.forEach(x => { if (!p.students.some(s => s.id === x.sid)) x.sid = ''; }); p.parts.forEach(x => { if (!p.students.some(s => s.id === x.who)) x.who = ''; }); dirty.add(p.id); location.replace('#p/' + p.id); flush(); };
     const lost = old?.parts.slice(f.n).filter(x => x.pct || x.req || x.title).length; lost ? ask('تقليل العدد؟', `${many(lost, 'جزء واحد فيه', 'جزءان فيهما', 'أجزاء فيها', 'جزءًا فيها')} عمل مسجل، وسيُحذف.`, 'قلّل العدد', done) : done();
   },
+  side(d) { const text = d.text.trim(), f = S.sf, price = f.paid ? +digits(d.price) : 0; if (!text) throw Error('اكتب المهمة'); if (f.paid && !price) throw Error('اكتب المبلغ أو اختر بلاش'); const x = { id: uid(), text, price, got: false, done: false, doneAt: 0, created: Date.now() }; S.side.push(x); S.sf = { text: '', paid: false, price: '' }; save(x); },
+  sideEdit(d, { id }) { const x = any(id), text = d.etext.trim(), paid = $('#ek1').ariaPressed === 'true', price = paid ? +digits(d.eprice) : 0; if (!text) throw Error('اكتب المهمة'); if (paid && !price) throw Error('اكتب المبلغ أو اختر بلاش'); Object.assign(x, { text, price, got: x.got && price > 0 }); dlg.close(); save(x); },
   part(d, { id, i }) { const p = find(id), x = p.parts[i]; x.title = d.ptitle.trim(); x.due = d.due; x.who = d.who || ''; if (+d.pct !== x.pct) setPct(x, +d.pct); if (x.pct < 100) setReq(x, !!d.req, d.req === 'now'); dlg.close(); save(p); },
   pay(d, { id }) { const p = find(id), amount = +digits(d.amount); if (!amount) throw Error('اكتب المبلغ'); if (!d.date) throw Error('اختر التاريخ'); p.payments.push({ id: uid(), sid: d.sid, amount, date: d.date, note: d.pnote.trim() }); dlg.close(); save(p); toast('سُجلت الدفعة'); },
   note(d, { id }) { const p = find(id), text = d.note.trim(); if (!text) return $('#note').focus(); p.notes.push({ id: uid(), sid: d.sid || '', text, at: Date.now() }); $('#note').value = ''; save(p); },
@@ -173,7 +192,7 @@ document.addEventListener('submit', async e => {
 document.addEventListener('input', e => {
   const t = e.target, d = t.dataset;
   if ('cash' in d) { const back = t.value.length - t.selectionEnd, v = digits(t.value); t.value = v ? num(+v) : ''; const c = Math.max(0, t.value.length - back); t.setSelectionRange(c, c); }
-  if (d.st) S.form.st[d.st].name = t.value; else if (d.sh) S.form.st[d.sh].share = t.value ? +digits(t.value) : null; else if (S.form && t.closest('[data-f=project]')) S.form.v[t.name] = t.value;
+  if (t.id === 'stext') S.sf.text = t.value; else if (t.id === 'sprice') S.sf.price = t.value; else if (d.st) S.form.st[d.st].name = t.value; else if (d.sh) S.form.st[d.sh].share = t.value ? +digits(t.value) : null; else if (S.form && t.closest('[data-f=project]')) S.form.v[t.name] = t.value;
   else if (t.id === 'q') { S.q = t.value; $('#res').innerHTML = put(results()); } else if (t.id === 'pct') { $('#pv').textContent = t.value + '%'; t.style.setProperty('--v', t.value + '%'); if (t.value === '100') $('#preq').value = ''; }
 });
 document.addEventListener('change', e => { const t = e.target; if (t.id === 'fstate') S.state = t.value; else if (t.id === 'fat') S.at = t.value; else return; $('#res').innerHTML = put(results()); });

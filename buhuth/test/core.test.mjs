@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { clean, shares, accounts, debt, newPart, setReq, setPct, required, progress, stage, label, fold } from '../public/core.js';
+import { clean, cleanSide, shares, accounts, debt, newPart, setReq, setPct, required, progress, stage, label, fold } from '../public/core.js';
 const mk = o => ({ id: 'p1', title: 'ع', price: 100000, kind: 'f', students: [{ id: 'a', name: 'علي', share: null }, { id: 'b', name: 'زينب', share: null }, { id: 'c', name: 'حسن', share: null }], parts: Array.from({ length: 5 }, newPart), payments: [], notes: [], ...o });
 test('الحصص والديون', () => {
   const p = mk({}); assert.deepEqual(Object.values(shares(p)), [33334, 33333, 33333]); p.students[1].share = 50000; assert.deepEqual(Object.values(shares(p)), [25000, 50000, 25000]);
@@ -10,3 +10,4 @@ test('الخادم يرفض البيانات الخاطئة', () => {
   assert.equal(clean(mk({ hack: 1 })).hack, undefined); for (const o of [{ price: -1 }, { price: 1.5 }, { price: '5' }, { students: [] }, { parts: [] }, { parts: Array(21).fill(newPart()) }, { parts: [{ pct: 101 }] }, { id: '../x' }, { students: [{ id: 'a', name: ' ' }] }, { students: [{ id: 'a', name: 'س', share: 5 }] }, { payments: [{ id: 'x', sid: 'zz', amount: 5, date: '2026-01-01' }] }, { payments: [{ id: 'x', sid: 'a', amount: 0, date: '2026-01-01' }] }, null]) assert.throws(() => clean(o && mk(o)), e => e.public, JSON.stringify(o));
 });
 test('البحث لا يتأثر بالهمزة والتاء', () => assert.equal(fold('أحمد فاطمة'), fold('احمد فاطمه')));
+test('المهام الجانبية', () => { assert.deepEqual(cleanSide({ id: 's', text: ' طباعة ', price: 0, got: true, x: 1 }), { id: 's', text: 'طباعة', price: 0, got: false, done: false, doneAt: 0, created: 0 }); for (const o of [{ id: 's', text: ' ', price: 0 }, { id: 's', text: 'س', price: -5 }, { text: 'س', price: 0 }, null]) assert.throws(() => cleanSide(o), e => e.public); });

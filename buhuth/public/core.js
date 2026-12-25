@@ -31,6 +31,11 @@ const date = v => typeof v === 'string' && /^\d{4}-\d\d-\d\d$/.test(v) && !isNaN
 const ident = v => typeof v === 'string' && /^[\w-]{1,40}$/.test(v) ? v : bad('بيانات غير صالحة');
 const list = (v, n) => Array.isArray(v) && v.length <= n ? v : bad('العدد أكبر من المسموح');
 const uniq = l => new Set(l.map(x => x.id)).size === l.length ? l : bad('بيانات مكررة');
+// المهام الجانبية: وحدها، بلا مشروع ولا طالب. السعر صفر يعني بلاش
+export function cleanSide(o) {
+  if (!o || typeof o !== 'object') bad('بيانات غير صالحة'); const price = money(o.price), at = v => Number.isSafeInteger(v) ? v : 0;
+  return { id: ident(o.id), text: str(o.text, 400) || bad('اكتب المهمة'), price, got: !!o.got && price > 0, done: !!o.done, doneAt: at(o.doneAt), created: at(o.created) };
+}
 export function clean(o) {
   if (!o || typeof o !== 'object') bad('بيانات غير صالحة');
   const students = uniq(list(o.students, 30).map(s => ({ id: ident(s?.id), name: str(s.name, 80) || bad('اكتب اسم كل طالب'), share: s.share == null ? null : money(s.share) }))); if (!students.length) bad('أضف اسم طالب واحد على الأقل');

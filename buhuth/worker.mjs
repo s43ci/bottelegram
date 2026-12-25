@@ -2,7 +2,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { randomBytes, scrypt as _s, timingSafeEqual, createHash } from 'node:crypto';
 import { promisify } from 'node:util';
-import { clean } from './public/core.js';
+import { clean, cleanSide } from './public/core.js';
 const scrypt = promisify(_s), DAY = 864e5, KEEP = 90 * DAY, WAIT = 15 * 60e3;
 const json = (code, o, h) => new Response(JSON.stringify(o), { status: code, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...h } });
 const err = (code, m) => Object.assign(new Error(m), { code, public: true });
@@ -19,7 +19,7 @@ export class Book extends DurableObject {
     super(ctx, env); this.fails = new Map();
     this.q = (s, ...a) => ctx.storage.sql.exec(s, ...a).toArray();
     this.q('CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY, v TEXT NOT NULL)'); this.q('CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY, until INTEGER NOT NULL)');
-    this.q('CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY, rev INTEGER NOT NULL, json TEXT NOT NULL)');
+    this.q('CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY, rev INTEGER NOT NULL, json TEXT NOT NULL)'); this.q('CREATE TABLE IF NOT EXISTS side(id TEXT PRIMARY KEY, rev INTEGER NOT NULL, json TEXT NOT NULL)');
   }
   pass() { return this.q("SELECT v FROM kv WHERE k='pass'")[0]?.v; }
   setPass(h) { this.q("INSERT INTO kv VALUES('pass',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", h); }
@@ -29,21 +29,23 @@ export class Book extends DurableObject {
     if (f.n >= 5) throw err(429, 'محاولات كثيرة. انتظر ربع ساعة ثم حاول'); f.n++;
     if (typeof p !== 'string' || p.length > 200 || !await verify(p, this.pass())) throw err(401, 'كلمة المرور غير صحيحة'); this.fails.delete(ip);
   }
+  all(t) { return this.q(`SELECT rev,json FROM ${t}`).map(r => ({ ...JSON.parse(r.json), rev: r.rev })); }
   async act(a, d, sid, ip) {
+    const T = d.side ? 'side' : 'projects';
     const s = sid && sha(sid), inside = !!s && !!this.q('SELECT 1 FROM sessions WHERE id=? AND until>?', s, Date.now()).length;
     if (!OPEN.has(a) && !inside) throw err(401, 'سجّل الدخول أولًا');
     switch (a) {
-      case 'state': return { ready: !!this.pass(), inside, ...inside && { projects: this.q('SELECT rev,json FROM projects').map(r => ({ ...JSON.parse(r.json), rev: r.rev })) } };
+      case 'state': return { ready: !!this.pass(), inside, ...inside && { projects: this.all('projects'), side: this.all('side') } };
       case 'setup': { const h = await hash(strong(d.password)); if (this.pass()) throw err(409, 'التطبيق له كلمة مرور. سجّل الدخول'); this.setPass(h); return { token: this.open() }; }
       case 'login': if (!this.pass()) throw err(409, 'أنشئ كلمة المرور أولًا'); await this.check(d.password, ip); return { token: this.open() };
       case 'logout': this.q('DELETE FROM sessions WHERE id=?', s); return { token: '' };
       case 'password': { strong(d.password); await this.check(d.old, ip); this.setPass(await hash(d.password)); this.q('DELETE FROM sessions'); return { token: this.open() }; }
       case 'save': {
-        const p = clean(d.project), old = this.q('SELECT rev FROM projects WHERE id=?', p.id)[0], rev = old?.rev || 0;
-        if (rev !== d.rev) throw err(409, 'تغيّر هذا المشروع من جهاز آخر'); if (!old && this.q('SELECT count(*) n FROM projects')[0].n >= 5000) throw err(400, 'وصلت إلى الحد الأعلى للمشاريع');
-        this.q('INSERT INTO projects VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET rev=excluded.rev, json=excluded.json', p.id, rev + 1, JSON.stringify(p)); return { rev: rev + 1 };
+        const p = d.side ? cleanSide(d.project) : clean(d.project), old = this.q(`SELECT rev FROM ${T} WHERE id=?`, p.id)[0], rev = old?.rev || 0;
+        if (rev !== d.rev) throw err(409, 'تغيّر من جهاز آخر'); if (!old && this.q(`SELECT count(*) n FROM ${T}`)[0].n >= 5000) throw err(400, 'وصلت إلى الحد الأعلى');
+        this.q(`INSERT INTO ${T} VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET rev=excluded.rev, json=excluded.json`, p.id, rev + 1, JSON.stringify(p)); return { rev: rev + 1 };
       }
-      case 'remove': this.q('DELETE FROM projects WHERE id=?', String(d.id)); return {};
+      case 'remove': this.q(`DELETE FROM ${T} WHERE id=?`, String(d.id)); return {};
     }
     throw err(404, 'طلب غير معروف');
   }
