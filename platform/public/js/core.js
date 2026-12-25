@@ -3,7 +3,7 @@ import { EXERCISES, SCALES, DAYS } from './content.js';
 
 export const LEVEL = p => p < 25 ? 'low' : p < 60 ? 'mid' : 'high';
 export const DEFAULTS = {
-  platformName: 'مشاعري', specialist: '', contact: '', emergency: '',
+  platformName: 'وعي', specialist: '', contact: '', emergency: '',
   requirePrepay: false, pace: false, price: 50000, currency: 'د.ع', accessDays: 70, payInfo: '',
   headFont: 'IBM Plex Sans Arabic', bodyFont: 'IBM Plex Sans Arabic', announcement: '',
 };
@@ -22,6 +22,7 @@ export function prePost(progress, id) {
 }
 // —— الرحلة: 24 يومًا علاجيًا، في كل يوم جلسة ثم تمارينها ——
 const fmts = {}; const fmtOf = tz => fmts[tz] ||= new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' });
+export const TAGLINE = 'للتنظيم الانفعالي';
 export const dayKey = (t, tz = 'Asia/Baghdad') => { const [y, m, d] = fmtOf(tz).format(t).split('-').map(Number); return Date.UTC(y, m - 1, d) / DAY; };
 export const weekday = k => (k + 4) % 7; // 0 = الأحد
 export const PLAN_DAYS = [0, 2, 4];
@@ -63,7 +64,7 @@ export const VERDICT = { recovery: 'مؤشرات تعافٍ', partial: 'تحسّ
 export function createCore(db, env) {
   // db: get(coll,id) put(coll,id,val) del(coll,id) all(coll)
   const now = () => env.now ? env.now() : Date.now();
-  const settings = () => { const s = { ...DEFAULTS, ...(db.get('kv', 'settings') || {}) }; if (s.platformName === 'تقنيات علاجية في تنظيم الانفعالات') s.platformName = DEFAULTS.platformName; return s; };
+  const settings = () => { const s = { ...DEFAULTS, ...(db.get('kv', 'settings') || {}) }; if (['تقنيات علاجية في تنظيم الانفعالات', 'مشاعري'].includes(s.platformName)) s.platformName = DEFAULTS.platformName; return s; };
   const content = () => db.get('kv', 'content') || {};
   // لأحداث المشاركين حصة منفصلة، حتى لا يمحو أحد سجل الإدارة بكثرة الطلبات
   const log = (who, text, me) => { const id = env.id(), k = me ? { me: 1 } : {}; db.put('log', id, { id, at: now(), who, text, ...k }); const all = db.all('log').filter(l => !!l.me === !!me); if (all.length > 400) all.sort((a, b) => a.at - b.at).slice(0, all.length - 300).forEach(l => db.del('log', l.id)); };

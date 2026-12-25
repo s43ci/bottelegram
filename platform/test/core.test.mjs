@@ -119,3 +119,4 @@ test('المدخلات الخبيثة', async () => {
   await no(core.call('admin.get', { id: { a: 1 } }, A), /غير موجود/); for (const role of ['admin', 'user']) await core.call('me.share', { on: true, role, pay: { status: 'active' } }, U); const u = db.get('users', id); assert.equal(u.role, 'user'); assert.equal(u.pay.status, 'none');
   for (let i = 0; i < 350; i++) { await core.call('me.payRequest', { method: 'x' }, U); await core.call('me.payCancel', {}, U); } assert.ok((await core.call('admin.staff', {}, A)).log.some(l => l.who === 'المدير'));
 });
+test('الاسم القديم المحفوظ يصير وعي، والاسم الذي يختاره المدير يبقى', async () => { const { core, db } = await make(1); for (const [a, b] of [['مشاعري', 'وعي'], ['عيادتي', 'عيادتي']]) { db.put('kv', 'settings', { platformName: a }); assert.equal(core.settings().platformName, b); } });
