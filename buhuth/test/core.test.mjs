@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { clean, cleanSide, shares, accounts, debt, newPart, setReq, setPct, required, progress, stage, label, fold } from '../public/core.js';
+import { partLabel, chapters, clean, cleanSide, shares, accounts, debt, newPart, setReq, setPct, required, progress, stage, label, fold } from '../public/core.js';
 const mk = o => ({ id: 'p1', title: 'ع', price: 100000, kind: 'f', students: [{ id: 'a', name: 'علي', share: null }, { id: 'b', name: 'زينب', share: null }, { id: 'c', name: 'حسن', share: null }], parts: Array.from({ length: 5 }, newPart), payments: [], notes: [], ...o });
 test('الحصص والديون', () => {
   const p = mk({}); assert.deepEqual(Object.values(shares(p)), [33334, 33333, 33333]); p.students[1].share = 50000; assert.deepEqual(Object.values(shares(p)), [25000, 50000, 25000]);
@@ -11,3 +11,4 @@ test('الخادم يرفض البيانات الخاطئة', () => {
 });
 test('البحث لا يتأثر بالهمزة والتاء', () => assert.equal(fold('أحمد فاطمة'), fold('احمد فاطمه')));
 test('المهام الجانبية', () => { assert.deepEqual(cleanSide({ id: 's', text: ' طباعة ', price: 0, got: true, x: 1 }), { id: 's', text: 'طباعة', price: 0, got: false, done: false, doneAt: 0, created: 0 }); for (const o of [{ id: 's', text: ' ', price: 0 }, { id: 's', text: 'س', price: -5 }, { text: 'س', price: 0 }, null]) assert.throws(() => cleanSide(o), e => e.public); });
+test('الاستبيان جزء واحد بعد الفصول', () => { const q = { ...newPart(), q: true }, p = clean(mk({ parts: [newPart(), newPart(), q] })); assert.equal(partLabel(p, 2), 'الاستبيان'); assert.equal(partLabel(p, 1), 'الفصل الثاني'); assert.equal(chapters(p).length, 2); assert.equal(clean(mk({ parts: [...Array(20).fill(newPart()), q] })).parts.length, 21); for (const parts of [[q], [q, newPart()], [newPart(), q, q], Array(21).fill(newPart())]) assert.throws(() => clean(mk({ parts })), e => e.public); });

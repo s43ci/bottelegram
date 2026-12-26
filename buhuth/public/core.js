@@ -3,6 +3,10 @@ const ORD = 'الأول,الثاني,الثالث,الرابع,الخامس,ال
 export const MAX = 20;
 export const ord = i => ORD[i];
 export const label = (kind, i) => `${kind === 'm' ? 'المبحث' : 'الفصل'} ${ORD[i]}`;
+// الاستبيان جزء إضافي بعد آخر فصل، علامته q
+export const partLabel = (p, i) => p.parts[i].q ? 'الاستبيان' : label(p.kind, i);
+export const chapters = p => p.parts.filter(x => !x.q);
+export const hasQ = p => p.parts.some(x => x.q);
 export const newPart = () => ({ pct: 0, req: false, hot: false, title: '', who: '', due: '', prev: 0 });
 export const isDone = p => p.parts.every(x => x.pct === 100);
 export const stage = p => p.parts.findIndex(x => x.pct < 100); // أول جزء لم يكتمل، و-1 إذا اكتمل الكل
@@ -41,7 +45,7 @@ export function clean(o) {
   const students = uniq(list(o.students, 30).map(s => ({ id: ident(s?.id), name: str(s.name, 80) || bad('اكتب اسم كل طالب'), share: s.share == null ? null : money(s.share) }))); if (!students.length) bad('أضف اسم طالب واحد على الأقل');
   const has = id => students.some(s => s.id === id), price = money(o.price), sum = students.reduce((a, s) => a + (s.share ?? 0), 0);
   if (sum > price || (sum !== price && students.every(s => s.share != null))) bad('مجموع حصص الطلاب لا يساوي السعر الكلي');
-  const parts = list(o.parts, MAX).map(x => { const pct = Number.isInteger(x?.pct) && x.pct >= 0 && x.pct <= 100 ? x.pct : bad('نسبة غير صحيحة'), req = !!x.req && pct < 100; return { pct, req, hot: req && !!x.hot, title: str(x.title, 200), who: has(x.who) ? x.who : '', due: date(x.due), prev: Number.isInteger(x.prev) && x.prev >= 0 && x.prev < 100 ? x.prev : 0 }; }); if (!parts.length) bad('حدد عدد الأجزاء');
+  const parts = list(o.parts, MAX + 1).map(x => { const pct = Number.isInteger(x?.pct) && x.pct >= 0 && x.pct <= 100 ? x.pct : bad('نسبة غير صحيحة'), req = !!x.req && pct < 100; return { pct, req, hot: req && !!x.hot, title: str(x.title, 200), who: has(x.who) ? x.who : '', due: date(x.due), prev: Number.isInteger(x.prev) && x.prev >= 0 && x.prev < 100 ? x.prev : 0, ...x.q === true && { q: true } }; }), n = parts.filter(x => !x.q).length; if (!n || n > MAX) bad('حدد عدد الأجزاء'); if (parts.slice(0, n).some(x => x.q) || parts.length > n + 1) bad('بيانات غير صالحة');
   return { id: ident(o.id), title: str(o.title, 400), supervisor: str(o.supervisor, 120), plan: str(o.plan, 20000), kind: o.kind === 'm' ? 'm' : 'f', price, students, parts,
     payments: uniq(list(o.payments, 500).map(x => ({ id: ident(x?.id), sid: has(x.sid) ? x.sid : bad('لا يمكن حذف طالب له دفعات. احذف دفعاته أولًا'), amount: money(x.amount) || bad('اكتب المبلغ'), date: date(x.date) || bad('اختر تاريخ الدفعة'), note: str(x.note, 200) }))),
     notes: uniq(list(o.notes, 500).map(x => ({ id: ident(x?.id), sid: has(x.sid) ? x.sid : '', text: str(x.text, 4000) || bad('الملاحظة فارغة'), at: Number.isSafeInteger(x.at) ? x.at : 0 }))),
