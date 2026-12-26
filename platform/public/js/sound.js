@@ -1,6 +1,7 @@
 // موسيقى خفيفة وصوت مرشد لتمارين التنفس والاسترخاء. لا يعمل شيء قبل أن يضغط المراجع «ابدأ».
 import { store } from './api.js';
 import { html, icon, $ } from './ui.js';
+const LEVEL = .5; // المستوى العام: ناصٍ عمدًا
 const LOOP = [1, 73], files = new Map(); // المقطع أطول من دورته بثلاث ثوانٍ حتى لا يُسمع القطع
 let ctx, music, voice, bed, said, run = 0, turn = 0, lock;
 export const wants = k => store.get('snd:' + k) !== '0';
@@ -13,7 +14,7 @@ export async function begin(names) { // تُستدعى من الضغطة نفس�
   try {
     if (!ctx) {
       try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* آيفون قديم */ }
-      ctx = new (window.AudioContext || window.webkitAudioContext)(); music = ctx.createGain(); voice = ctx.createGain(); music.connect(ctx.destination); voice.connect(ctx.destination);
+      ctx = new (window.AudioContext || window.webkitAudioContext)(); music = ctx.createGain(); voice = ctx.createGain(); const out = ctx.createGain(); out.gain.value = LEVEL; out.connect(ctx.destination); music.connect(out); voice.connect(out);
     }
     ctx.resume(); music.gain.cancelScheduledValues(ctx.currentTime); music.gain.value = 0; voice.gain.cancelScheduledValues(ctx.currentTime); voice.gain.value = wants('voice') ? 1 : 0;
     names.forEach(n => load(n).catch(() => {}));
