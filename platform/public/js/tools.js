@@ -1,11 +1,11 @@
 // أدوات التمارين التفاعلية. كل أداة ترسم نفسها من حالتها st، وتقول هل اكتملت.
 import { html, mark, icon, duo, solid, raw, $ } from './ui.js';
 import { EMOTIONS, BODY } from './content.js';
-import { begin, say, finish, flip, switches } from './sound.js';
-const PAT = { sigh: [['شهيق', 3, 1.300], ['شهيق ثانٍ', 1, 1.500], ['زفير طويل', 7, .7]], box: [['شهيق', 4, 1.500], ['احبس', 4, 1.500], ['زفير', 4, .7], ['انتظر', 4, .7]] };
+import { begin, say, finish, flip, switches, line } from './sound.js';
+const PAT = { sigh: [['شهيق', 3, 1.300], ['شهيق ثانٍ', 1.5, 1.500], ['زفير طويل', 7, .7]], box: [['شهيق', 4, 1.500], ['احبس', 4, 1.500], ['زفير', 4, .7], ['انتظر', 4, .7]] };
 const GR = [['5', 'أشياء تراها'], ['4', 'أشياء تلمسها'], ['3', 'أصوات تسمعها'], ['2', 'رائحتان تشمهما'], ['1', 'شيء تتذوقه']];
-let timer; export const stopTimer = last => { clearInterval(timer); timer = null; finish(typeof last === 'string' && last); };
-const SAY = { شهيق: 'in', 'شهيق ثانٍ': 'in2', احبس: 'hold', انتظر: 'wait' }, OUT = ['o1', 'o2', 'o3', 'o4'], LEAD = 5; // ثوانٍ للاستعداد قبل أول نفس
+let timer; export const stopTimer = last => { clearInterval(timer); timer = null; finish(typeof last === 'string' && last, '#endline'); };
+const SAY = { شهيق: 'in', 'شهيق ثانٍ': 'in2', احبس: 'hold', انتظر: 'wait' }, OUT = ['o1', 'o2', 'o3', 'o4'], LEAD = 6; // ثوانٍ للاستعداد قبل أول نفس
 
 export const wheelView = st => { const e = EMOTIONS.find(x => x.id === st.emotion); return html`<div class="wheel">${EMOTIONS.map(x => html`<button type="button" class="petal ${st.emotion === x.id ? 'on' : ''}" data-act="t-emo" data-id="${x.id}" aria-pressed="${st.emotion === x.id}">${duo(x.id)}<span>${x.name}</span></button>`)}</div>
 ${e && html`<h3>أي كلمة أدق؟</h3><div class="chips">${[...e.fine, `${e.name} بشكل عام`].map(w => html`<button type="button" class="chip ${st.word === w ? 'on' : ''}" data-act="t-word" data-w="${w}" aria-pressed="${st.word === w}">${w}</button>`)}</div>`}
@@ -22,8 +22,8 @@ export function toolView(tool, st, ctx = {}) {
   if (k === 'sort') return html`<div class="quiz">${tool.cards.map((c, i) => { const a = st['c' + i]; return html`<fieldset class="q sort ${a === undefined ? '' : a === c.b ? 'ok' : 'no'}"><legend>${c.t}</legend><div class="row">${tool.bins.map((b, j) => html`<button type="button" class="opt ${a === j ? 'on' : ''}" aria-pressed="${a === j}" data-act="t-sort" data-i="${i}" data-j="${j}">${b}</button>`)}</div>${a !== undefined && html`<p class="fb">${a === c.b ? html`${icon('check')} ${c.why}` : 'فكّر مرة أخرى.'}</p>`}</fieldset>`; })}</div>${tool.own && html`<label class="field" for="tf-own"><span>من مشكلتك الحالية: ما الذي بيدك وما الذي ليس بيدك؟</span><textarea id="tf-own" data-tf="own" rows="2" maxlength="1500">${st.own || ''}</textarea></label>`}`;
   if (k === 'check') return html`<div class="checks">${tool.items.map((x, i) => html`<button type="button" class="checkrow ${st.on?.includes(i) ? 'on' : ''}" role="checkbox" aria-checked="${!!st.on?.includes(i)}" data-act="t-check" data-i="${i}"><i>${icon('check')}</i>${x}</button>`)}</div><label class="field" for="tf-plan"><span>${tool.plan}</span><textarea id="tf-plan" data-tf="plan" rows="1" maxlength="300">${st.plan || ''}</textarea></label>`;
   if (k === 'ground') return html`<div class="ground">${GR.map(([n, t]) => html`<label for="tf-g${n}"><b>${n}</b><span>${t}</span><textarea id="tf-g${n}" data-tf="g${n}" rows="1" maxlength="300">${st['g' + n] || ''}</textarea></label>`)}</div>`;
-  if (k === 'breath') return html`<div class="breath"><div class="orb" id="orb">${mark()}</div><b class="orbt" id="orbt">${st.done ? 'أحسنت' : 'جاهز؟'}</b><p id="orbn" aria-live="off">${tool.rounds} دورات، نحو ${Math.round(tool.rounds * PAT[tool.pattern].reduce((a, x) => a + x[1], 0) / 60 * 10) / 10} دقيقة</p><button type="button" class="btn big" data-act="t-breath">${solid('play')} ${st.done ? 'أعد التمرين' : 'ابدأ'}</button>${switches()}</div>`;
-  if (k === 'timer') return html`<div class="breath"><div class="clock ${tool.wave ? 'wavey' : ''}"><i id="fill"></i><b id="clk">${sec(tool.phases.reduce((a, p) => a + p.t, 0))}</b></div><h3 id="pht">${st.done ? 'اكتمل' : tool.phases[0].title}</h3><p id="phx">${st.done ? 'خذ لحظة ولاحظ ما تغيّر.' : tool.phases[0].text}</p><button type="button" class="btn big" data-act="t-timer">${solid('play')} ${st.done ? 'أعد التمرين' : 'ابدأ'}</button>${switches()}</div>`;
+  if (k === 'breath') return html`<div class="breath"><div class="orb" id="orb">${mark()}</div><b class="orbt" id="orbt">${st.done ? 'أحسنت' : 'جاهز؟'}</b><p id="orbn" class="cue" aria-live="off">${st.done ? html`<span id="endline">${line('end')}</span>` : html`${tool.rounds} دورات، نحو ${Math.round(tool.rounds * PAT[tool.pattern].reduce((a, x) => a + x[1], 0) / 60 * 10) / 10} دقيقة`}</p><button type="button" class="btn big" data-act="t-breath">${solid('play')} ${st.done ? 'أعد التمرين' : 'ابدأ'}</button>${switches()}</div>`;
+  if (k === 'timer') return html`<div class="breath"><div class="clock ${tool.wave ? 'wavey' : ''}"><i id="fill"></i><b id="clk">${sec(tool.phases.reduce((a, p) => a + p.t, 0))}</b></div><h3 id="pht">${st.done ? 'اكتمل' : tool.phases[0].title}</h3><p id="phx" class="cue">${st.done ? html`<span id="endline">${line('end')}</span>` : line(tool.phases[0].v)}</p><button type="button" class="btn big" data-act="t-timer">${solid('play')} ${st.done ? 'أعد التمرين' : 'ابدأ'}</button>${switches()}</div>`;
   if (k === 'kit') return html`<p class="muted">اختر ثلاث أدوات. المرتبة أولًا هي التي خفضت شدتك أكثر.</p><div class="checks">${ctx.kitOptions.map(o => html`<button type="button" class="checkrow ${st.kit?.includes(o.id) ? 'on' : ''}" role="checkbox" aria-checked="${!!st.kit?.includes(o.id)}" data-act="t-kit" data-id="${o.id}"><i>${icon('check')}</i>${o.name}${o.drop > 0 && html`<small>خفضت ${o.drop}</small>`}</button>`)}</div>`;
 }
 const letter = (tool, st) => tool.fields.map(f => (st[f.id] || '').trim()).filter(Boolean).join('. ') || 'ستظهر هنا وأنت تكتب.';
@@ -59,13 +59,13 @@ export function toolAct(act, el, tool, st, redraw) { // يعيد true إذا ت�
 }
 function runBreath(tool, st, redraw) {
   if (timer) { stopTimer(); redraw(); return; }
-  const pat = PAT[tool.pattern], len = pat.reduce((a, x) => a + x[1], 0), t0 = performance.now() + LEAD * 1000; let last = -1; $('[data-act=t-breath]').textContent = 'إيقاف'; begin(['ready', ...pat.map(x => SAY[x[0]]).filter(Boolean), ...OUT, 'end']); say('ready'); $('#orbt').textContent = 'اجلس براحة';
+  const pat = PAT[tool.pattern], len = pat.reduce((a, x) => a + x[1], 0), t0 = performance.now() + LEAD * 1000; let last = -1; $('[data-act=t-breath]').textContent = 'إيقاف'; begin(['ready', ...pat.map(x => SAY[x[0]]).filter(Boolean), ...OUT, 'end']); say('ready', '#orbt');
   const tick = () => {
     const e = (performance.now() - t0) / 1000, r = Math.floor(e / len); if (!$('#orb')) return stopTimer(); if (e < 0) { $('#orbn').textContent = `نبدأ بعد ${Math.ceil(-e)}`; return; }
     if (r >= tool.rounds) { stopTimer('end'); st.done = true; redraw(); return; }
     let x = e % len, i = 0; while (x >= pat[i][1]) x -= pat[i++][1];
-    const key = r * 10 + i; if (key !== last) { last = key; const o = $('#orb'); o.style.transitionDuration = pat[i][1] + 's'; o.style.transform = `scale(${pat[i][2]})`; $('#orbt').textContent = pat[i][0]; say(SAY[pat[i][0]] || OUT[r % 4]); navigator.vibrate?.(20); }
-    $('#orbn').textContent = `${Math.ceil(pat[i][1] - x)} — الدورة ${r + 1} من ${tool.rounds}`;
+    const key = r * 10 + i; if (key !== last) { last = key; const o = $('#orb'); o.style.transitionDuration = pat[i][1] + 's'; o.style.transform = `scale(${pat[i][2]})`; say(SAY[pat[i][0]] || OUT[r % 4], '#orbt'); navigator.vibrate?.(20); }
+    $('#orbn').textContent = `${pat[i][0]} ${Math.ceil(pat[i][1] - x)} — الدورة ${r + 1} من ${tool.rounds}`;
   };
   timer = setInterval(tick, 100); tick();
 }
@@ -75,8 +75,8 @@ function runTimer(tool, st, redraw) {
   const tick = () => {
     const e = (performance.now() - t0) / 1000; if (!$('#clk')) return stopTimer(); if (e >= total) { stopTimer('end'); st.done = true; redraw(); return; }
     let x = e, i = 0; while (x >= tool.phases[i].t) x -= tool.phases[i++].t;
-    if (i !== last) { last = i; $('#pht').textContent = tool.phases[i].title; $('#phx').textContent = tool.phases[i].text; say(tool.phases[i].v); navigator.vibrate?.(30); }
-    if (tool.phases[i].m && mid !== i && x > tool.phases[i].t * .55) { mid = i; say(tool.phases[i].m); }
+    if (i !== last) { last = i; $('#pht').textContent = tool.phases[i].title; say(tool.phases[i].v, '#phx'); navigator.vibrate?.(30); }
+    if (tool.phases[i].m && mid !== i && x > tool.phases[i].t * .55) { mid = i; say(tool.phases[i].m, '#phx'); }
     $('#clk').textContent = sec(Math.ceil(total - e)); $('#fill').style.height = e / total * 100 + '%';
   };
   timer = setInterval(tick, 200); tick();
